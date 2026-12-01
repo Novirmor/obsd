@@ -1,0 +1,73 @@
+version: "2"
+
+# Performance gate for the Go tree, not a general style lint.
+#
+# `task lint` runs only checks that find wasted work (allocations, copies,
+# formatting in hot paths) or slice/resource bugs. The default golangci-lint
+# set reports 61 pre-existing findings here (50 are errcheck on deferred
+# Close calls), so a general gate would need a cleanup pass first; this one
+# is meant to stay green and catch new hot-path regressions.
+#
+# The production configuration is built with -tags duckdb_arrow, so the
+# linter must see the same files (grouped_rate.go, remotehot.go, ...).
+run:
+  build-tags: [duckdb_arrow]
+  tests: true
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - fatcontext    # context.With* inside loops: one allocation per iteration
+    - gocognit      # cognitive complexity <= 30
+    - gocritic      # the performance tag only (see settings)
+    - gocyclo       # cyclomatic complexity <= 30
+    - makezero      # append to a slice with a non-zero length: silent overwrite
+    - perfsprint    # fmt.Sprintf in hot paths where strconv/append is enough
+    - prealloc      # append loops whose result length is already known
+    - unconvert     # redundant conversions (they can block optimizations)
+    - wastedassign  # assignments overwritten before use (often dead work)
+  settings:
+    gocognit:
+      min-complexity: 31
+    gocyclo:
+      min-complexity: 31
+    gocritic:
+      # Only the performance checks; style and diagnostic checks are left to
+      # review. The list is gocritic's "performance" tag (appendCombine,
+      # hugeParam, indexAlloc, preferStringWriter, preferWriteByte,
+      # rangeExprCopy, rangeValCopy, sliceClear, ...).
+      enabled-tags: [performance]
+      disabled-tags: [style, diagnostic]
+      settings:
+        # Pass/iterate by pointer above 256 B. The repo's hot structs (Batch,
+        # labels) are slices and stay below this; raise it if a real hot struct
+        # is flagged and the copy is intentional.
+        hugeParam: {sizeThreshold: 256}
+        rangeValCopy: {sizeThreshold: 256}
+
+    perfsprint:
+      # fmt.Errorf stays: error construction is not on a measured hot path and
+      # %w wrapping is worth more than the allocation.
+      errorf: false
+      sprintf1: true
+      strconcat: false
+
+    prealloc:
+      simple: true
+      range-loops: true
+      for-loops: false
+
+  exclusions:
+    presets: [std-error-handling, common-false-positives]
+    rules:
+      # Test helpers are not hot paths; keep the gate about production code.
+      - path: (.+)_test\.go
+        linters: [gocritic, prealloc, perfsprint, gocyclo, gocognit]
+      # The replay/bench tools are measurement code, not the served binary.
+      - path: ^cmd/(obsbench|obsgen|obsgolden|obsinterop)/
+        linters: [gocritic, prealloc, perfsprint, gocyclo, gocognit]
+      - path: ^test/
+        linters: [gocritic, prealloc, perfsprint, gocyclo, gocognit]
+      - path: ^internal/testutil/
+        linters: [gocritic, prealloc, perfsprint, gocyclo, gocognit]

@@ -1,0 +1,16 @@
+# "large" topology on one machine: separate ingest / query / compact processes
+# sharing a Postgres DuckLake catalog. Roles are chosen per container with -roles.
+# Query-only processes see data once it is flushed (ingest.flush_interval).
+preset: large
+s3:
+  endpoint: rustfs:9000
+  bucket: obs-large
+  access_key: obsadmin
+  secret_key: obsadmin123
+storage:
+  catalog: {type: postgres, dsn: "host=postgres dbname=ducklake user=ducklake password=ducklake"}
+  extension_dir: /opt/duckdb_extensions
+ingest:
+  flush_interval: 10s
+query:
+  duckdb: {threads: 4, memory_limit: 2GB}

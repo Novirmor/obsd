@@ -1,0 +1,109 @@
+{
+  "resourceMetrics": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "shop"
+            }
+          },
+          {
+            "key": "service.instance.id",
+            "value": {
+              "stringValue": "i-1"
+            }
+          }
+        ]
+      },
+      "scopeMetrics": [
+        {
+          "scope": {
+            "name": "obsd.fixture"
+          },
+          "metrics": [
+            {
+              "name": "rpc.server.duration",
+              "unit": "s",
+              "description": "RPC latency",
+              "exponentialHistogram": {
+                "aggregationTemporality": 2,
+                "dataPoints": [
+                  {
+                    "attributes": [
+                      {
+                        "key": "rpc.method",
+                        "value": {
+                          "stringValue": "Get"
+                        }
+                      }
+                    ],
+                    "startTimeUnixNano": "1795899000000000000",
+                    "timeUnixNano": "1795899060000000000",
+                    "count": "13",
+                    "sum": 12.5,
+                    "scale": 2,
+                    "zeroCount": "2",
+                    "positive": {
+                      "offset": -3,
+                      "bucketCounts": [
+                        "1",
+                        "2",
+                        "0",
+                        "0",
+                        "0",
+                        "4",
+                        "3"
+                      ]
+                    },
+                    "negative": {
+                      "offset": 0,
+                      "bucketCounts": [
+                        "1"
+                      ]
+                    }
+                  },
+                  {
+                    "attributes": [
+                      {
+                        "key": "rpc.method",
+                        "value": {
+                          "stringValue": "Get"
+                        }
+                      }
+                    ],
+                    "startTimeUnixNano": "1795899000000000000",
+                    "timeUnixNano": "1795899090000000000",
+                    "count": "31",
+                    "sum": 31.25,
+                    "scale": 2,
+                    "zeroCount": "4",
+                    "positive": {
+                      "offset": -3,
+                      "bucketCounts": [
+                        "3",
+                        "5",
+                        "1",
+                        "0",
+                        "0",
+                        "9",
+                        "7"
+                      ]
+                    },
+                    "negative": {
+                      "offset": 0,
+                      "bucketCounts": [
+                        "2"
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+# OpenTelemetry Collector scraping Prometheus endpoints and forwarding OTLP
+# metrics, logs and traces to obsd over OTLP gRPC.
+# Standalone: localhost:4317; split: the ingester, :14317.
+receivers:
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: obsd
+          scrape_interval: 15s
+          static_configs:
+            - targets: ["localhost:9090"]
+        - job_name: my-app
+          scrape_interval: 15s
+          static_configs:
+            - targets: ["app1:8080"]
+  otlp:
+    protocols:
+      grpc: { endpoint: 0.0.0.0:4317 }
+      http: { endpoint: 0.0.0.0:4318 }
+
+processors:
+  batch: {}
+
+exporters:
+  otlp/obsd:
+    endpoint: localhost:4317
+    tls: { insecure: true }
+    headers:
+      X-Scope-OrgID: default
+
+service:
+  pipelines:
+    metrics: { receivers: [prometheus, otlp], processors: [batch], exporters: [otlp/obsd] }
+    logs:    { receivers: [otlp],             processors: [batch], exporters: [otlp/obsd] }
+    traces:  { receivers: [otlp],             processors: [batch], exporters: [otlp/obsd] }

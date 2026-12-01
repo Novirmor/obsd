@@ -1,0 +1,22 @@
+# Prometheus (agent mode: prometheus --config.file=prometheus.yml --enable-feature=agent)
+# scraping endpoints and shipping samples to obsd with remote write 1.0.
+# Standalone: obsd:9090; split: the ingester, :19090.
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: obsd
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: my-app
+    static_configs:
+      - targets: ["app1:8080", "app2:8080"]
+
+remote_write:
+  - url: http://localhost:9090/api/v1/write
+    # Multi-tenant setups: obsd reads the tenant from X-Scope-OrgID.
+    headers:
+      X-Scope-OrgID: default
+    # obsd stores native histograms (integer, float and NHCB).
+    send_native_histograms: true

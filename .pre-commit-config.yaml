@@ -1,0 +1,106 @@
+# Local quality gate: Level 1 checks on pre-commit, Levels 1 + 2
+# (`task check`) on pre-push. CI runs L1, L2 and L3 as separate jobs
+# (`.github/workflows/ci.yml`), so a skipped hook is still caught.
+#
+# Install once per clone: task hooks
+# Run by hand:            pre-commit run --all-files
+#
+# Tools come from mise.toml, so the local hooks use `language: system`.
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+
+# Recorded data is kept byte for byte: upstream fixtures and test fixtures.
+exclude: '^(test/upstream/testdata/|test/fixtures/|test/sqlgolden/testdata/|.*/testdata/fuzz/)'
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+      - id: end-of-file-fixer
+      - id: check-yaml
+        args: [--allow-multiple-documents, --unsafe]
+      - id: check-json
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+      - id: check-merge-conflict
+      - id: check-executables-have-shebangs
+      - id: detect-private-key
+
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks (staged changes)
+        entry: gitleaks git --pre-commit --staged --redact --no-banner
+        language: system
+        pass_filenames: false
+
+      - id: no-env
+        name: No .env files
+        entry: sh -c 'echo ".env files must not be committed ($*)"; exit 1' --
+        language: system
+        files: '(^|/)\.env(\..+)?$'
+
+      - id: gofumpt
+        name: gofumpt
+        entry: sh -c 'out=$(gofumpt -l "$@"); [ -z "$out" ] || { echo "not gofumpt-ed (run task fmt):"; echo "$out"; exit 1; }' --
+        language: system
+        types: [go]
+
+      - id: go-mod-tidy
+        name: go mod tidy (both modules)
+        entry: task tidy-check
+        language: system
+        files: '(\.go|go\.mod|go\.sum)$'
+        pass_filenames: false
+
+      - id: golangci-lint
+        name: golangci-lint (both modules)
+        entry: task lint
+        language: system
+        types: [go]
+        pass_filenames: false
+
+      - id: ruff-check
+        name: ruff check
+        entry: ruff check tools test
+        language: system
+        types: [python]
+        pass_filenames: false
+
+      - id: ruff-format
+        name: ruff format --check
+        entry: ruff format --check tools test
+        language: system
+        types: [python]
+        pass_filenames: false
+
+      - id: ty
+        name: ty check
+        entry: ty check tools test
+        language: system
+        types: [python]
+        pass_filenames: false
+
+      - id: actionlint
+        name: actionlint (GitHub workflows)
+        entry: actionlint
+        language: system
+        files: ^\.github/workflows/
+        pass_filenames: false
+
+      - id: doc-links
+        name: relative links in Markdown
+        entry: uv run --no-project python tools/checklinks.py
+        language: system
+        types: [markdown]
+        pass_filenames: false
+
+      - id: task-check
+        name: Level 1 + 2 pre-push (task check)
+        entry: task check
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

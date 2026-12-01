@@ -1,0 +1,156 @@
+name: obs
+
+x-obsd: &obsd
+  build: {context: ../.., args: {VERSION: compose}}
+  image: obsd:dev
+  restart: unless-stopped
+
+services:
+  rustfs:
+    image: rustfs/rustfs:1.0.6
+    command: ["/data"]
+    environment:
+      RUSTFS_ACCESS_KEY: obsadmin
+      RUSTFS_SECRET_KEY: obsadmin123
+      RUSTFS_CONSOLE_ENABLE: "true"
+    ports:
+      - "${RUSTFS_PORT:-9000}:9000"
+      - "${RUSTFS_CONSOLE_PORT:-9001}:9001"
+    volumes: [rustfs-data:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9000/health || exit 1"]
+      interval: 5s
+      retries: 20
+
+  # Single process, all roles (small preset).
+  obsd:
+    <<: *obsd
+    command: ["-config", "/etc/obsd/compose.yaml"]
+    ports:
+      - "${OBSD_HTTP_PORT:-9090}:9090"
+      - "${OBSD_GRPC_PORT:-4317}:4317"
+      - "${OBSD_OTLP_HTTP_PORT:-4318}:4318"
+    volumes: [obsd-data:/data]
+    depends_on: {rustfs: {condition: service_healthy}}
+
+  # Demo traffic: OTLP traces/logs/metrics, remote write and Loki push.
+  obsgen:
+    <<: *obsd
+    entrypoint: ["/usr/local/bin/obsgen"]
+    command: ["-otlp", "obsd:4317", "-http", "http://obsd:9090", "-interval", "5s"]
+    healthcheck: {disable: true}
+    depends_on: {obsd: {condition: service_healthy}}
+
+  grafana:
+    image: grafana/grafana:12.2.0
+    ports: ["3000:3000"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes:
+      - ../grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on: [obsd]
+
+  # --- profile "large": split roles sharing a Postgres catalog --------------
+  postgres:
+    profiles: [large]
+    image: postgres:17-alpine
+    environment: {POSTGRES_USER: ducklake, POSTGRES_PASSWORD: ducklake, POSTGRES_DB: ducklake}
+    volumes: [pg-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ducklake"]
+      interval: 3s
+      retries: 20
+  # Shared results cache and late-write marks for split deployments.
+  # volatile-lru: only cache entries (they carry a TTL) may be evicted,
+  # never the marks; if memory fills with marks, late writes fail safely.
+  redis:
+    image: valkey/valkey:8.1.12-alpine
+    profiles: [large]
+    command: ["valkey-server", "--maxmemory", "64mb", "--maxmemory-policy", "volatile-lru", "--save", "", "--appendonly", "no"]
+    cpus: 1
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 2s
+      retries: 20
+  obsd-ingest:
+    <<: *obsd
+    profiles: [large]
+    command: ["-config", "/etc/obsd/compose-large.yaml", "-roles", "ingest"]
+    environment: {OBSD_REDIS_ADDR: "redis:6379"}
+    ports:
+      - "${OBSD_INGEST_HTTP_PORT:-19090}:9090"
+      - "${OBSD_INGEST_GRPC_PORT:-14317}:4317"
+      - "${OBSD_INGEST_OTLP_HTTP_PORT:-14318}:4318"
+    depends_on: {rustfs: {condition: service_healthy}, postgres: {condition: service_healthy}, redis: {condition: service_healthy}}
+  obsd-query:
+    <<: *obsd
+    profiles: [large]
+    command: ["-config", "/etc/obsd/compose-large.yaml", "-roles", "query"]
+    environment: {OBSD_INGESTER_URLS: "http://obsd-ingest:9090", OBSD_REDIS_ADDR: "redis:6379"}
+    ports: ["${OBSD_QUERY_HTTP_PORT:-19091}:9090"]
+    depends_on: {obsd-ingest: {condition: service_healthy}}
+  obsd-compact:
+    <<: *obsd
+    profiles: [large]
+    command: ["-config", "/etc/obsd/compose-large.yaml", "-roles", "compact"]
+    depends_on: {obsd-ingest: {condition: service_healthy}}
+
+  # --- profile "compliance": a real Prometheus as the PromQL reference ------
+  prometheus:
+    profiles: [compliance]
+    image: prom/prometheus:v3.7.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--web.listen-address=:9091"]
+    ports: ["${PROM_PORT:-9091}:9091"]
+    volumes: [../prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro]
+    depends_on: [obsd]
+
+  # --- profile "bench": obsd vs real Prometheus/Loki/Jaeger ---------------
+  prometheus-bench:
+    profiles: [bench]
+    image: prom/prometheus:v3.7.0
+    command:
+      - --config.file=/etc/prometheus/prometheus-bench.yml
+      - --web.enable-remote-write-receiver
+      - --storage.tsdb.retention.time=1d
+    ports: ["${BENCH_PROM_PORT:-19095}:9090"]
+    volumes: [../prometheus/prometheus-bench.yml:/etc/prometheus/prometheus-bench.yml:ro]
+    depends_on: {rustfs: {condition: service_healthy}}
+  loki:
+    profiles: [bench]
+    image: grafana/loki:3.5.0
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    ports: ["${BENCH_LOKI_PORT:-13100}:3100"]
+    volumes:
+      - ../loki/loki.yaml:/etc/loki/loki.yaml:ro
+      - loki-data:/loki
+    depends_on: {rustfs: {condition: service_healthy}}
+  jaeger:
+    profiles: [bench]
+    image: jaegertracing/all-in-one:1.65.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+      # Keep the in-memory store bounded: all-in-one has no index, and an
+      # unbounded bench run pushes it into tens of GiB and linear scans.
+      MEMORY_MAX_TRACES: "1000000"
+    ports:
+      - "${BENCH_JAEGER_PORT:-18686}:16686"
+      - "${BENCH_JAEGER_OTLP_GRPC_PORT:-14330}:4317"
+    depends_on: {rustfs: {condition: service_healthy}}
+  obsd-bench:
+    <<: *obsd
+    profiles: [bench]
+    command: ["-config", "/etc/obsd/compose-bench.yaml"]
+    ports:
+      - "${BENCH_OBSD_PORT:-19096}:9090"
+      - "${BENCH_OBSD_GRPC_PORT:-14331}:4317"
+    depends_on: {rustfs: {condition: service_healthy}}
+
+volumes:
+  rustfs-data:
+  obsd-data:
+  pg-data:
+  loki-data:

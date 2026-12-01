@@ -1,0 +1,35 @@
+# Standalone obsd: one process with every role (ingest, query, compact).
+# Catalog, Parquet files and the WAL live on one persistent volume.
+#
+#   docker compose up -d --build --wait
+#
+# Write: Prometheus remote write / Loki push on :9090, OTLP on :4317 (gRPC)
+# and :4318 (HTTP). Read: Prometheus, Loki and Jaeger APIs on :9090.
+# Grafana with the three data sources: http://localhost:3000
+name: obsd-standalone
+
+services:
+  obsd:
+    image: ${OBSD_IMAGE:-obsd-example:dev}
+    build: {context: ../.., dockerfile: Dockerfile}
+    command: [-config, /etc/obsd/example.yaml]
+    restart: unless-stopped
+    mem_limit: 1g
+    ports: ["9090:9090", "4317:4317", "4318:4318"]
+    volumes:
+      - obsd-data:/data
+      - ./obsd.yaml:/etc/obsd/example.yaml:ro
+
+  grafana:
+    image: grafana/grafana:12.2.0
+    ports: ["3000:3000"]
+    environment:
+      OBSD_QUERY_URL: http://obsd:9090
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes: [../grafana/datasources.yaml:/etc/grafana/provisioning/datasources/obsd.yaml:ro]
+    depends_on: {obsd: {condition: service_healthy}}
+
+volumes:
+  obsd-data:

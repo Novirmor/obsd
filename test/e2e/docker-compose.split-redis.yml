@@ -1,0 +1,46 @@
+# Isolated, disposable split-mode Redis cache test. Invoked by split_redis.py
+# with a unique Compose project and an image built from the current tree.
+services:
+  rustfs:
+    image: rustfs/rustfs:1.0.6
+    command: ["/data"]
+    environment:
+      RUSTFS_ACCESS_KEY: obsadmin
+      RUSTFS_SECRET_KEY: obsadmin123
+    volumes: [rustfs-data:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9000/health || exit 1"]
+      interval: 3s
+      retries: 30
+  postgres:
+    image: postgres:17-alpine
+    environment: {POSTGRES_USER: ducklake, POSTGRES_PASSWORD: ducklake, POSTGRES_DB: ducklake}
+    volumes: [pg-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ducklake"]
+      interval: 2s
+      retries: 30
+  redis:
+    image: valkey/valkey:8.1.12-alpine
+    command: ["valkey-server", "--maxmemory", "64mb", "--maxmemory-policy", "volatile-lru", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 2s
+      retries: 30
+  ingester:
+    image: ${OBSD_SPLIT_IMAGE:?set the obsd image}
+    command: ["-config", "/etc/obsd/compose-large.yaml", "-roles", "ingest"]
+    environment: {OBSD_REDIS_ADDR: "redis:6379", OBSD_RESULTS_CACHE_LATE: "5m"}
+    volumes: ["./split-redis-config.yaml:/etc/obsd/compose-large.yaml:ro"]
+    ports: ["127.0.0.1::9090"]
+    depends_on: {rustfs: {condition: service_healthy}, postgres: {condition: service_healthy}, redis: {condition: service_healthy}}
+  querier:
+    image: ${OBSD_SPLIT_IMAGE:?set the obsd image}
+    command: ["-config", "/etc/obsd/compose-large.yaml", "-roles", "query"]
+    environment: {OBSD_INGESTER_URLS: "http://ingester:9090", OBSD_REDIS_ADDR: "redis:6379", OBSD_RESULTS_CACHE_LATE: "5m"}
+    volumes: ["./split-redis-config.yaml:/etc/obsd/compose-large.yaml:ro"]
+    ports: ["127.0.0.1::9090"]
+    depends_on: {ingester: {condition: service_healthy}}
+volumes:
+  rustfs-data:
+  pg-data:

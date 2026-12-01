@@ -1,0 +1,15 @@
+# Dependency updates, once the repository is on GitHub. Each update still
+# has to pass the l1, l2 and l3 CI jobs before a merge.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directories: ["/", "/test/compliance"]
+    schedule:
+      interval: weekly
+    groups:
+      go-modules:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

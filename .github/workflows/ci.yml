@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One job per level. The levels are disjoint (docs/testing.md), so each
+# suite runs once and the jobs run in parallel. The hooks run L1 and L2
+# locally too; CI repeats them so a skipped or missing hook is still caught.
+jobs:
+  l1:
+    name: L1 static checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - run: task test:l1
+
+  l2:
+    name: L2 in-process tests, deadcode, security
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # gitleaks scans the history
+      - uses: jdx/mise-action@v2
+      - name: Cache DuckDB extensions
+        uses: actions/cache@v4
+        with:
+          path: ~/.duckdb/extensions
+          key: duckdb-ext-${{ hashFiles('go.sum') }}
+      - run: task test:l2
+
+  l3:
+    name: L3 build and smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - name: Cache DuckDB extensions
+        uses: actions/cache@v4
+        with:
+          path: ~/.duckdb/extensions
+          key: duckdb-ext-${{ hashFiles('go.sum') }}
+      - run: task test:l3

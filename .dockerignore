@@ -1,0 +1,11 @@
+bin/
+data/
+.git/
+.task/
+*.ducklake*
+*.test
+store.test
+# Raw benchmark trials and captured profiles: hundreds of MB, only needed on
+# the machine that produced them. The Docker context transfers to a remote
+# builder (and to the VPS), so keep it small.
+bench/

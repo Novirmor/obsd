@@ -1,0 +1,14 @@
+# obsd (Go) instance for the compare/showdown profile: one generator fans
+# identical telemetry out to this instance and the reference
+# Prometheus/Loki/Jaeger containers.
+preset: small
+s3:
+  endpoint: rustfs:9000
+  bucket: obs-compare-go
+  access_key: obsadmin
+  secret_key: obsadmin123
+storage:
+  catalog: {type: duckdb, dsn: /data/catalog-go.ducklake}
+  extension_dir: /opt/duckdb_extensions
+ingest:
+  flush_interval: 15s

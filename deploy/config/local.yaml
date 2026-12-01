@@ -1,0 +1,13 @@
+# Local development: binary on the host, RustFS from deploy/compose.
+preset: small
+s3:
+  endpoint: localhost:9000
+  bucket: obs
+  access_key: obsadmin
+  secret_key: obsadmin123
+storage:
+  catalog: {type: duckdb, dsn: ./data/catalog.ducklake}
+ingest:
+  flush_interval: 10s
+log:
+  level: info

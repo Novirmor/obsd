@@ -1,0 +1,16 @@
+# Disable periodic/pressure flushes so the split hot-read test proves it
+# reads acknowledged, unflushed data rather than the shared lake.
+preset: large
+s3:
+  endpoint: rustfs:9000
+  bucket: obs-split-redis
+  access_key: obsadmin
+  secret_key: obsadmin123
+storage:
+  catalog: {type: postgres, dsn: "host=postgres dbname=ducklake user=ducklake password=ducklake"}
+  extension_dir: /opt/duckdb_extensions
+ingest:
+  flush_interval: 1h
+  hot_max_bytes: 64MB
+query:
+  duckdb: {threads: 4, memory_limit: 2GB}

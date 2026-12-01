@@ -1,0 +1,55 @@
+name: obs-modes
+
+x-obsd: &obsd
+  image: ${OBS_MODES_IMAGE:-obsd:modes}
+  build: {context: ../.., args: {VERSION: modes}}
+  cpus: ${OBSD_CPUS:-2} # 6 = the native stack's total (3 services x 2)
+  mem_limit: 512m
+  memswap_limit: 512m
+  environment: {GOMEMLIMIT: 96MiB, OBSD_METRICS_HOT_MAX_BYTES: "${OBSD_METRICS_HOT_MAX_BYTES:-}"}
+
+services:
+  standalone:
+    <<: *obsd
+    profiles: [standalone]
+    command: [-config, /etc/obsd/standalone.yaml]
+    ports:
+      - "${OBSD_HTTP_PORT:-9090}:9090"
+      - "${OBSD_GRPC_PORT:-4317}:4317"
+      - "${OBSD_OTLP_HTTP_PORT:-4318}:4318"
+    # The bench config raises only the per-tenant ingest rate limit.
+    volumes: [standalone-data:/data, ../../test/perf/standalone-bench.yaml:/etc/obsd/standalone.yaml:ro]
+  ingester:
+    <<: *obsd
+    profiles: [split]
+    command: [-config, /etc/obsd/split.yaml, -roles, "ingest,compact"]
+    environment: {GOMEMLIMIT: 96MiB, OBSD_METRICS_HOT_MAX_BYTES: "${OBSD_METRICS_HOT_MAX_BYTES:-}", OBSD_REDIS_ADDR: "redis:6379"}
+    volumes: [../../test/perf/split-bench.yaml:/etc/obsd/split.yaml:ro]
+    ports:
+      - "${OBSD_INGEST_HTTP_PORT:-19090}:9090"
+      - "${OBSD_INGEST_GRPC_PORT:-14317}:4317"
+      - "${OBSD_INGEST_OTLP_HTTP_PORT:-14318}:4318"
+    depends_on: {rustfs: {condition: service_healthy}, postgres: {condition: service_healthy}, redis: {condition: service_healthy}}
+  querier:
+    <<: *obsd
+    profiles: [split]
+    command: [-config, /etc/obsd/split.yaml, -roles, query]
+    environment: {GOMEMLIMIT: 96MiB, OBSD_METRICS_HOT_MAX_BYTES: "${OBSD_METRICS_HOT_MAX_BYTES:-}", OBSD_INGESTER_URLS: "http://ingester:9090", OBSD_REDIS_ADDR: "redis:6379"}
+    volumes: [../../test/perf/split-bench.yaml:/etc/obsd/split.yaml:ro]
+    ports: ["${OBSD_QUERY_HTTP_PORT:-19091}:9090"]
+    depends_on: {ingester: {condition: service_healthy}}
+  redis:
+    extends: {file: docker-compose.yml, service: redis}
+    profiles: !override [split]
+  postgres:
+    extends: {file: docker-compose.yml, service: postgres}
+    profiles: !override [split]
+  rustfs:
+    extends: {file: docker-compose.yml, service: rustfs}
+    profiles: [split]
+    ports: !reset []
+
+volumes:
+  standalone-data:
+  pg-data:
+  rustfs-data:

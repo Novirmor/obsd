@@ -1,0 +1,79 @@
+version: '3'
+
+vars:
+  VERSION:
+    sh: git describe --always --dirty 2>/dev/null || echo dev
+  COMPOSE: docker compose -f deploy/compose/docker-compose.yml
+  MODES: docker compose -f deploy/compose/docker-compose.modes.yml
+
+tasks:
+  up:
+    desc: RustFS + obsd + demo traffic + Grafana on http://localhost:3000
+    cmds:
+      - "{{.COMPOSE}} up -d --build"
+
+  down:
+    desc: Stop the main stack and delete the compare stack and its volumes
+    cmds:
+      - "{{.COMPOSE}} --profile large --profile compliance down"
+      - docker compose -f deploy/compose/docker-compose.compare.yml down -v --remove-orphans || true
+
+  storage:
+    desc: Start only RustFS
+    cmds:
+      - "{{.COMPOSE}} up -d rustfs"
+
+  run:
+    desc: Run obsd on the host against RustFS (run "task dev:storage" first)
+    deps: [':build']
+    cmds:
+      - ./bin/obsd -config deploy/config/local.yaml
+
+  gen:
+    desc: Send demo telemetry (OTLP, remote write, Loki push) to a local obsd
+    deps: [':build']
+    cmds:
+      - ./bin/obsgen
+
+  image:
+    desc: Build the obsd container image
+    cmds:
+      - docker build -t obsd:dev --build-arg VERSION={{.VERSION}} .
+
+  image-debug:
+    desc: Build the image with symbols and DWARF (perf/Parca C++ frames, pprof -disasm)
+    cmds:
+      - docker build --build-arg DEBUGINFO=1 --build-arg VERSION={{.VERSION}} -t obsd:debug .
+
+  standalone-up:
+    desc: Start one obsd with local DuckLake and Parquet (benchmark config)
+    cmds: ['{{.MODES}} -p obs-standalone --profile standalone up -d --build --wait']
+
+  standalone-down:
+    desc: Stop standalone and keep its data volume
+    cmds: ['{{.MODES}} -p obs-standalone --profile standalone down']
+
+  split-up:
+    desc: Start an obsd ingester + querier with S3 (RustFS) and Postgres (benchmark config)
+    cmds:
+      - '{{.MODES}} -p obs-split --profile split build ingester'
+      - '{{.MODES}} -p obs-split --profile split up -d --no-build --wait'
+
+  split-down:
+    desc: Stop split and keep the S3 and Postgres volumes
+    cmds: ['{{.MODES}} -p obs-split --profile split down']
+
+  compare-up:
+    desc: Showdown stack — obsd and the originals, visualized in Grafana (:3300) and Perses (:38080)
+    cmds:
+      - docker compose -f deploy/compose/docker-compose.compare.yml up -d --build {{.CLI_ARGS}}
+
+  compare-down:
+    desc: Tear down the showdown stack and its volumes
+    cmds:
+      - docker compose -f deploy/compose/docker-compose.compare.yml down -v --remove-orphans || true
+
+  demo-large:
+    desc: Split ingest/query/compact processes sharing a Postgres catalog
+    cmds:
+      - "{{.COMPOSE}} --profile large up -d --build postgres obsd-ingest obsd-query obsd-compact"

@@ -1,0 +1,7 @@
+# The project that holds the showdown datasources and dashboard.
+kind: Project
+metadata:
+  name: default
+spec:
+  display:
+    name: Showdown

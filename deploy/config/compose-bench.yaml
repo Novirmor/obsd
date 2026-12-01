@@ -1,0 +1,19 @@
+# obsd instance for the bench profile. Same shape as "small" but with the
+# per-tenant limits raised so the benchmark measures the engine, not the
+# throttle, and with a short flush interval so lake writes happen mid-run.
+preset: small
+s3:
+  endpoint: rustfs:9000
+  bucket: obs-bench
+  access_key: obsadmin
+  secret_key: obsadmin123
+storage:
+  catalog: {type: duckdb, dsn: /data/catalog.ducklake}
+  extension_dir: /opt/duckdb_extensions
+ingest:
+  flush_interval: 5s
+query:
+  duckdb: {threads: 4, memory_limit: 2GB}
+  max_concurrent: 16
+limits:
+  per_tenant: {max_active_series: 1000000, ingest_rate_bytes: 500MB, ingest_burst_bytes: 2GB}

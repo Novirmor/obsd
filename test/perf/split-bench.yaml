@@ -1,0 +1,17 @@
+# Both nodes attach the same DuckLake catalog and S3 prefix.
+preset: small
+s3:
+  endpoint: rustfs:9000
+  bucket: obs-split
+storage:
+  catalog: {type: postgres, dsn: "host=postgres dbname=ducklake user=ducklake password=ducklake"}
+  extension_dir: /opt/duckdb_extensions
+ingest:
+  hot_max_bytes: 8MB
+  flush_interval: 5s
+query:
+  duckdb: {threads: 2, memory_limit: 192MB, temp_directory: /data/spill}
+  max_concurrent: 1
+# Bench only: the replay measures throughput, not the per-tenant policy.
+limits:
+  per_tenant: {max_active_series: 100000, ingest_rate_bytes: 500MB, ingest_burst_bytes: 2GB}

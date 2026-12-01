@@ -1,0 +1,242 @@
+{
+  "uid": "showdown",
+  "title": "observability showdown",
+  "tags": ["compare", "obsgen"],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "10s",
+  "time": { "from": "now-30m", "to": "now" },
+  "links": [
+    {
+      "title": "Jaeger UI (og)",
+      "type": "link",
+      "url": "http://localhost:28686",
+      "targetBlank": true
+    },
+    {
+      "title": "Perses",
+      "type": "link",
+      "url": "http://localhost:38080",
+      "targetBlank": true
+    }
+  ],
+  "templating": { "list": [] },
+  "annotations": { "list": [] },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Requests /s (OTLP metrics)",
+      "description": "Same obsgen batch to every contender: sum(rate(http_server_requests_total[1m]))",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "cmp-go-prom" },
+          "expr": "sum(rate(http_server_requests_total[1m]))",
+          "legendFormat": "go obsd",
+          "refId": "A"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "cmp-og-prom" },
+          "expr": "sum(rate(http_server_requests_total[1m]))",
+          "legendFormat": "og prometheus",
+          "refId": "C"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Error ratio",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "cmp-go-prom" },
+          "expr": "sum(rate(http_server_requests_total{error=\"true\"}[2m])) / sum(rate(http_server_requests_total[2m]))",
+          "legendFormat": "go obsd",
+          "refId": "A"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "cmp-og-prom" },
+          "expr": "sum(rate(http_server_requests_total{error=\"true\"}[2m])) / sum(rate(http_server_requests_total[2m]))",
+          "legendFormat": "og prometheus",
+          "refId": "C"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Latency p95",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "cmp-go-prom" },
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket[2m])))",
+          "legendFormat": "go obsd",
+          "refId": "A"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "cmp-og-prom" },
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket[2m])))",
+          "legendFormat": "og prometheus",
+          "refId": "C"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Node CPU (remote write)",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "percent" }, "overrides": [] },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "cmp-go-prom" },
+          "expr": "sum by (instance, mode) (rate(node_cpu_seconds_total[1m]))",
+          "legendFormat": "go {{instance}} {{mode}}",
+          "refId": "A"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "cmp-og-prom" },
+          "expr": "sum by (instance, mode) (rate(node_cpu_seconds_total[1m]))",
+          "legendFormat": "og {{instance}} {{mode}}",
+          "refId": "C"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Memory usage (OTLP gauge)",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 16, "w": 8, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "cmp-go-prom" },
+          "expr": "process_memory_usage_bytes",
+          "legendFormat": "go obsd",
+          "refId": "A"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "cmp-og-prom" },
+          "expr": "process_memory_usage_bytes",
+          "legendFormat": "og prometheus",
+          "refId": "C"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Log lines/s by service — go obsd",
+      "type": "timeseries",
+      "gridPos": { "x": 8, "y": 16, "w": 8, "h": 8 },
+      "targets": [
+        {
+          "datasource": { "type": "loki", "uid": "cmp-go-loki" },
+          "expr": "sum by (service_name) (rate({service_name=~\".+\"}[1m]))",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Log lines/s by service — og Loki",
+      "type": "timeseries",
+      "gridPos": { "x": 16, "y": 16, "w": 8, "h": 8 },
+      "targets": [
+        {
+          "datasource": { "type": "loki", "uid": "cmp-og-loki" },
+          "expr": "sum by (service_name) (rate({service_name=~\".+\"}[1m]))",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Error logs — go obsd",
+      "type": "logs",
+      "gridPos": { "x": 0, "y": 24, "w": 8, "h": 9 },
+      "targets": [
+        {
+          "datasource": { "type": "loki", "uid": "cmp-go-loki" },
+          "expr": "{service_name=~\".+\"} | detected_level=\"error\"",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Error logs — og Loki",
+      "type": "logs",
+      "gridPos": { "x": 8, "y": 24, "w": 8, "h": 9 },
+      "targets": [
+        {
+          "datasource": { "type": "loki", "uid": "cmp-og-loki" },
+          "expr": "{service_name=~\".+\"} |= \"error\"",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Syncer logfmt lines (Loki push) — go obsd",
+      "type": "logs",
+      "gridPos": { "x": 16, "y": 24, "w": 8, "h": 9 },
+      "targets": [
+        {
+          "datasource": { "type": "loki", "uid": "cmp-go-loki" },
+          "expr": "{job=\"syncer\"}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "payment traces — go obsd",
+      "type": "table",
+      "datasource": { "type": "jaeger", "uid": "cmp-go-jaeger" },
+      "gridPos": { "x": 0, "y": 33, "w": 8, "h": 9 },
+      "targets": [
+        {
+          "datasource": { "type": "jaeger", "uid": "cmp-go-jaeger" },
+          "queryType": "search",
+          "service": "payment",
+          "limit": 20,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "payment traces — og Jaeger",
+      "type": "table",
+      "datasource": { "type": "jaeger", "uid": "cmp-og-jaeger" },
+      "gridPos": { "x": 8, "y": 33, "w": 8, "h": 9 },
+      "targets": [
+        {
+          "datasource": { "type": "jaeger", "uid": "cmp-og-jaeger" },
+          "queryType": "search",
+          "service": "payment",
+          "limit": 20,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "Obsgen fan-out status",
+      "description": "Self-observation: batch counters per target scraped from the obsgen service are not exposed; check docker logs obsgen-1 for 'batches: N, go=X/Y og=X/Y'.",
+      "type": "text",
+      "gridPos": { "x": 16, "y": 33, "w": 8, "h": 9 },
+      "options": {
+        "mode": "markdown",
+        "content": "**go** obsd · **og** Prometheus/Loki/Jaeger\n\n`docker compose -p obs-compare logs -f obsgen` shows the per-target ok/err counters."
+      }
+    }
+  ]
+}

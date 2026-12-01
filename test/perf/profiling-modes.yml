@@ -1,0 +1,24 @@
+# Compose overlay for test/perf/modes.py (OBS_MODES_COMPOSE_EXTRA): arms
+# pprof on the obsd services with fixed loopback ports, so a profiler loop
+# can sample a whole replay. The modes run one after another, so the ports
+# do not collide. Never expose these beyond 127.0.0.1: pprof has no auth.
+#
+#   OBS_MODES_COMPOSE_EXTRA=test/perf/profiling-modes.yml \
+#     python3 test/perf/modes.py OUT standalone split --passes 1
+services:
+  standalone:
+    environment:
+      OBSD_PPROF_ADDR: "0.0.0.0:6060"
+      OBSD_BLOCK_PROFILE_RATE: "100000"
+      OBSD_MUTEX_PROFILE_RATE: "100"
+    ports: ["127.0.0.1:16060:6060"]
+  ingester:
+    environment:
+      OBSD_PPROF_ADDR: "0.0.0.0:6060"
+      OBSD_BLOCK_PROFILE_RATE: "100000"
+      OBSD_MUTEX_PROFILE_RATE: "100"
+    ports: ["127.0.0.1:16061:6060"]
+  querier:
+    environment:
+      OBSD_PPROF_ADDR: "0.0.0.0:6060"
+    ports: ["127.0.0.1:16062:6060"]
