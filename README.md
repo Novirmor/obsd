@@ -94,18 +94,18 @@ can still change between minor versions (additively where possible, and
 called out in the notes), and there is no support commitment. Take
 backups, and validate on your own workload before relying on it.
 
-- **Performance** against Prometheus, Loki and Jaeger, measured in the
-  November 2026 development sessions as balanced A/Bs through this
-  repository's own harness (methodology:
+- **Performance** against Prometheus, Loki and Jaeger on a 4-vCPU `c-4` VPS
+  (2 CPUs / 512 MiB per container, 3 rotated passes on `v0.1.0`; methodology:
   [docs/benchmarks.md](docs/benchmarks.md)):
-  - The native stack still ingests a large corpus faster; the November
-    rounds cut obsd's gap by a third or more: spans **+39%**, logs
-    **+20–38%** (150k lines/s at the large corpus), span ACK p95
-    **−21%/−39%**, logs ACK p95 **−60%**.
-  - obsd answers log counts and trace searches over the corpus
-    2.0–9.6× faster than the native stack.
-  - The detailed session reports are part of the development history,
-    not this repository; the claims above summarize their outcome.
+  - **Lowest footprint:** standalone peaks at **335 MiB** (`1.80×` less than
+    the native stack's 602 MiB).
+  - **Fast large-corpus queries:** LogQL count in **40 ms** (`6.3×` faster
+    than Loki's 255 ms), Jaeger trace search in **59 ms** (`8.7×` faster than
+    Jaeger's 513 ms), PromQL grouped rate in **3.7 ms** standalone / **10.0 ms**
+    split (with results cache on).
+  - **Sustained ingest:** the native stack still ingests a large corpus
+    faster (`490k / 191k / 147k` vs obsd standalone `301k / 130k / 56k`, split
+    `320k / 136k / 58k`).
 - **Details:**
   - [which setup to choose](docs/architecture.md#recommended-setups)
 
@@ -134,8 +134,18 @@ docker compose up -d --build --wait
 | `4317` / `4318` | OTLP gRPC / OTLP HTTP |
 | `3000` | Grafana, with the three data sources provisioned |
 
-- **Split setup:** separate ingester and querier over Postgres + S3 + Valkey (Redis-compatible),
-  in [`examples/split`](examples/split/).
+**Split stack (separate `ingester` and `querier`):** runs over Postgres + S3 +
+Valkey (Redis-compatible) in [`examples/split`](examples/split/). Stateless
+`querier` replicas (`-roles query`) scale horizontally (`1..N`); `ingester`
+(`-roles ingest,compact`) is currently a **single writer** with a local WAL
+(ingester HA is on the [roadmap](docs/roadmap.md)):
+
+```bash
+cd examples/split
+docker compose up -d --build --wait
+../smoke.sh http://localhost:14318 http://localhost:19091
+```
+
 - **Scraping & client configs:** obsd does not scrape targets itself; Prometheus (agent mode), Grafana Alloy and OpenTelemetry Collector configs are in [`examples/clients/`](examples/clients/) (see [`examples/`](examples/README.md)).
 
 **Querying with `curl`:**
@@ -161,8 +171,8 @@ task test:l3       # CI gate (unit + py + standalone smoke, no Docker)
 
 | Setup | Use it when |
 |---|---|
-| **Standalone** (default) | One machine and one disk are enough. It has the smallest footprint (285 MiB peak for the whole stack) and the freshest data (about 20 ms). |
-| **Split** | Reads and writes need separate scaling, or data must live in object storage. It needs Postgres, S3, Valkey (Redis-compatible) and a persistent WAL volume. |
+| **Standalone** (default) | One machine and one disk are enough. Smallest footprint (**335 MiB** peak for the whole stack) and freshest data (**22 ms**). |
+| **Split** | Read queries need horizontal scaling (`1..N` stateless queriers), or data must live in S3. Single ingester (`ingest,compact`) + Postgres + S3 + Valkey (Redis-compatible) + persistent WAL volume. |
 | **Prometheus, Loki and Jaeger** | Sustained ingest throughput, sub-10 ms freshness or alerting rules matter most. |
 
 The measurements behind this table, durability notes and sizing are in
@@ -203,6 +213,9 @@ The measurements behind this table, durability notes and sizing are in
   ingester's WAL directory survives too: mount it on a persistent volume.
 - **Split hot reads need configuration.** A querier sees unflushed data only
   with `OBSD_INGESTER_URLS`. Without it, data appears after a flush.
+- **Single ingester (no ingester HA yet).** In split mode, `query` replicas
+  scale horizontally (`1..N`); `ingest` is currently a single writer with a
+  local WAL (ingester HA is planned on the [roadmap](docs/roadmap.md)).
 - **Error edge cases differ from Prometheus.**
   - Duplicate-labelset errors are detected only in the final result.
   - With NaN ties, `topk`/`bottomk` can pick different series than
@@ -211,14 +224,12 @@ The measurements behind this table, durability notes and sizing are in
   - LogQL `labels`/`series` scan the label columns of the time range; there
     is no separate index.
   - Log pages use `LIMIT/OFFSET` on a pinned snapshot.
-- **Known issues in 0.1.0.**
-  - Split dashboards during ingest occasionally spiked in the release
-    confirmation A/B (350–657 ms p95 in 3 of 6 passes against a stable
-    246–309 base; unexplained, queued for a dedicated A/B).
-  - The standalone peak grows with throughput (336 → 358 MiB in the same
-    A/B, under the benchmark's `GOMEMLIMIT=96MiB`); the 285 MiB figure
-    from the pre-release scoreboard is a benchmark-configuration
-    question, not a code budget.
+- **Known performance notes in `v0.1.0`.**
+  - Mixed dashboards during max-rate ingest have higher p95 latency than the
+    native stack (`244 ms` standalone and `367 ms` split vs `101 ms` native in
+    the 3-pass L5 run).
+  - Under the benchmark `GOMEMLIMIT=96MiB`, standalone peaks at `335 MiB`
+    and split at `692 MiB` (across ingester + querier).
 
 ## Repository layout
 

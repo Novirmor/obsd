@@ -1,57 +1,47 @@
 # Roadmap
 
-> **Status, 2026-11-30:** agreed with the maintainer. R1 (the local
-> quality gate), R2 (the native-histograms round) and R3 (the
-> performance track) are done; released as **0.1.0** (tag `v0.1.0`;
-> built locally from source, no prebuilt container image yet). The
-> project is experimental. The next stage is R4, when the team needs one
-> of its features.
+obsd is **0.x experimental software** (`v0.1.0`, 2026-12-01). The documented
+contracts (lake schema, WAL layout, HTTP API surface) may still change between
+minor versions, and there is no support commitment.
 
-## R3 (done, November 2026)
+## Current release (`v0.1.0`)
 
-Ten measured rounds closed much of the ingest gap to the native stack
-while keeping the query advantage: spans +39% with the span ACK p95
-−21%/−39%, logs at 150k lines/s with the logs ACK p95 −60%, metrics
-+6–7%, dashboards during ingest −13% standalone, the rotation critical
-section down 78% of its mutex delay, and a query gate with cancellation
-for every read API. PGO was measured and does not pay. Every claim came
-from a balanced A/B through the repository's harness; the
-session-by-session reports are part of the development history, not this
-repository.
+- **Unified store:** metrics, logs and traces stored as Parquet files tracked by
+  a DuckLake catalog and queried with embedded DuckDB.
+- **Ingest & query APIs:** Prometheus `remote_write` 1.0, OTLP gRPC/HTTP, Loki
+  push; Prometheus HTTP API (`661/661` PromQL conformance including native
+  histograms), Loki HTTP API (LogQL subset), Jaeger query API (`80/80` upstream
+  cases).
+- **Deployments:** standalone (single process) and split (horizontally scalable
+  stateless `query` nodes + single `ingest` node over Postgres, S3 and Valkey).
+- **Durability & hardening:** local WAL crash recovery, write backpressure
+  (`503 Retry-After`), typed SQL builder (`internal/sqlb`), decoder/query/config
+  fuzzing (`task test:fuzz`), and disjoint L1–L5 CI/local verification.
 
-Open flags carried into R4: occasional split-dashboard spikes (350–657 ms
-p95 in 3 of 6 passes of the final confirmation, unexplained, needs a
-dedicated A/B); the standalone peak under the benchmark stress knobs
-(336→358 MiB at `GOMEMLIMIT=96MiB`); a 0.1.0-vs-natives scoreboard in
-one session, deferred until the team asks for it.
+## Near-term: performance & stability
 
-## Direction
+- **Close the large-corpus ingest gap** to native Prometheus, Loki and Jaeger
+  (currently 1.4–2.6× slower at 2,000 series; obsd already leads on large-corpus
+  queries).
+- **Smooth mixed-dashboard latency under heavy ingest** (reduce tail spikes in
+  both standalone and split modes).
+- **Log stream catalog / label-index acceleration** so LogQL `labels` and
+  `series` queries do not scan label columns over the full time range.
 
-- **Users:** the repository is public as of 2026-11-30. The project is
-  **experimental** (0.x): the documented contracts may change between
-  minor versions, and there is no support commitment. No multi-tenant
-  SaaS, no high availability for now.
-- **Priority: performance.** Close the gap to native Prometheus, Loki and
-  Jaeger on large-corpus ingest and on dashboards during ingest. obsd
-  already beats them on large-corpus queries.
-- **Lightweight GitHub CI.** `.github/workflows/ci.yml` runs L1, L2 and
-  L3 as three parallel jobs via `mise` and `task`. Still no
-  GHCR or prebuilt public images: the full Docker e2e and conformance
-  suites run locally through `task ci`.
+## Planned: scale & production features
 
-### R4. Features for the team (when needed)
+- **Ingester high availability and horizontal write scaling:** today in split
+  mode only `query` scales horizontally (`1..N`), while `ingest` is a single
+  writer with a local WAL. Multi-ingester HA is planned next for split
+  deployments.
+- **Prometheus Remote Write 2.0.**
+- **Alerting and recording rules** (until then, keep Prometheus or a ruler next
+  to obsd).
+- **Span metrics, trace alerting, and snapshot-pinned backups.**
+- **Prebuilt container images (GHCR) and Kubernetes/Helm manifests** as
+  adoption grows.
 
-- Remote write 2.0.
-- Alerting and recording rules. Until then keep Prometheus or a ruler next
-  to obsd.
-- Authentication: a reverse proxy in front of obsd is enough for a small
-  team.
-- Future performance and operational candidates when their pain is felt:
-  logs stream catalog, span metrics and trace alerting, backup on pinned
-  snapshots. Query guardrails, `Retry-After` and WAL gauges already
-  shipped with R3.
+## Not planned right now
 
-#### Not planned
-
-High availability of the ingester, Kubernetes manifests or Helm, public
-images and releases. Revisit if the team or the deployment grows.
+- Managed multi-tenant SaaS control plane or built-in user management (use a
+  reverse proxy for authentication and TLS).
