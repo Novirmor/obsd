@@ -17,7 +17,7 @@ jobs:
     name: L1 static checks
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: jdx/mise-action@v2
       - run: task test:l1
 
@@ -25,7 +25,7 @@ jobs:
     name: L2 in-process tests, deadcode, security
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # gitleaks scans the history
       - uses: jdx/mise-action@v2
@@ -40,7 +40,7 @@ jobs:
     name: L3 build and smoke test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: jdx/mise-action@v2
       - name: Cache DuckDB extensions
         uses: actions/cache@v4
