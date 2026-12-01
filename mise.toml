@@ -1,0 +1,45 @@
+# Toolchain for obsd development (https://mise.jdx.dev).
+# Setup: mise install  (installs the pinned Go toolchain, task, and the Go
+# performance tooling; everything installs under ~/.local/share/mise, no root)
+# Run tasks with: task <name>   (see Taskfile.yml)
+[tools]
+# Keep in sync with go.mod.
+go = "1.27.4"
+task = "3.54.0"
+
+# --- Go performance/measurement tooling -----------------------------------
+# gopls: Go language server configured for the duckdb_arrow build tag.
+"go:golang.org/x/tools/gopls" = "0.24.0"
+# Delve: debugger behind Zed's DAP and `dlv attach` on a bench host.
+"go:github.com/go-delve/delve/cmd/dlv" = "1.27.2"
+# benchstat: statistical A/B of `go test -bench` output (task bench-ab).
+"go:golang.org/x/perf/cmd/benchstat" = "0.0.0-20261117185222-4febdb082b2c"
+# gops: runtime stats, stack dumps and pprof over a local socket, no port.
+"go:github.com/google/gops" = "0.3.29"
+# govulncheck: vulnerability scan of the duckdb_arrow build (task vuln).
+"go:golang.org/x/vuln/cmd/govulncheck" = "1.9.0"
+# hyperfine: wall-clock A/B of two binaries (obsgen runs, CLI experiments).
+"aqua:sharkdp/hyperfine" = "2.0.0"
+# Lint gate; keep in sync with the config format in .golangci.yml.
+"aqua:golangci/golangci-lint" = "2.15.0"
+"go:mvdan.cc/gofumpt" = "0.12.0"
+"go:golang.org/x/tools/cmd/deadcode" = "0.53.0"
+
+# --- Local quality gate & security scanners -------------------------------
+pre-commit = "4.7.0"
+gitleaks = "8.30.1"
+trivy = "0.74.0"
+# actionlint: checks .github/workflows (L1), so CI changes are verified
+# before they reach GitHub.
+"aqua:rhysd/actionlint" = "1.7.12"
+
+# --- Python tooling (tools/, test/perf/, test/e2e/) ------------------------
+uv = "0.13.9"
+ruff = "0.17.4"
+ty = "0.0.100"
+
+# --- Report generation (test/perf/report.py) --------------------------------
+typst = "0.15.1"
+
+# --- VPS benchmark host (deploy/vps/provision.sh, destroy.sh) ---------------
+doctl = "2.7.0"

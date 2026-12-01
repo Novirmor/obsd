@@ -1,0 +1,22 @@
+# Perses server for the compare/showdown stack (docker compose project
+# obs-compare). Anonymous access is on by default (security.enable_auth is
+# false); datasources are reached through Perses' HTTP proxy, so the browser
+# only ever talks to Perses itself.
+#
+# The database folder is the image's own default (/perses): the app user
+# (65532) owns the volume mount there, and everything (project, datasources,
+# dashboard) is re-provisioned from the mounted files on every start anyway.
+database:
+  file:
+    folder: /perses
+    extension: yaml
+
+provisioning:
+  folders:
+    - /etc/perses/provisioning
+  # Short for a demo stack: the files re-load quickly after edits.
+  interval: 1m
+
+frontend:
+  explorer:
+    enable: true

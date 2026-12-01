@@ -1,0 +1,299 @@
+# Architecture and recommended setups
+
+How obsd stores and serves telemetry, which deployment shapes exist, and
+which one to pick. The measured numbers come from the November 2026
+benchmark sessions on a 4-vCPU VPS (2 CPUs per container, 512 MiB);
+their record lives in the development history.
+
+## What obsd replaces
+
+obsd can stand in for the storage and query side of Prometheus, Loki and
+Jaeger:
+
+- **Writes:**
+  - Prometheus remote write 1.0
+  - OTLP gRPC and HTTP, for metrics, logs and traces
+  - Loki push, protobuf or JSON
+- **Reads:**
+  - the Prometheus HTTP API (PromQL)
+  - the Loki HTTP API (a LogQL subset)
+  - the Jaeger query API
+
+  Grafana's built-in Prometheus, Loki and Jaeger data sources work
+  unchanged.
+- **Not replaced:**
+  - **Scraping.** Prometheus, Alloy or an OpenTelemetry Collector still
+    collects metrics and sends them with remote write or OTLP.
+  - **Alerting and recording rules.** `/api/v1/rules` and `/api/v1/alerts`
+    answer with empty lists.
+
+## Data flow
+
+![obsd architecture](assets/architecture.png)
+
+```mermaid
+flowchart LR
+  subgraph Sources["Write protocols"]
+    RW["Prom remote_write"]
+    OTLP["OTLP gRPC / HTTP"]
+    LOKI["Loki push"]
+  end
+
+  subgraph Ingest["Ingest"]
+    NORM["Normalize & tenant limits"]
+    WAL["WAL (durable acks)"]
+    HOT["Hot buffer (in-memory DuckDB)"]
+  end
+
+  subgraph Storage["Lake & Compaction"]
+    LAKE["DuckLake catalog (DuckDB / SQLite / Postgres)"]
+    PARQ["Parquet (local disk or S3)"]
+    COMP["Compactor (merge + retention)"]
+  end
+
+  subgraph Read["Query engine (lake ∪ hot)"]
+    DB["DuckDB (pinned snapshot)"]
+    PROM["Prometheus API (/api/v1/*)"]
+    LOG["Loki API (/loki/api/v1/*)"]
+    JAE["Jaeger API (/jaeger/api/*)"]
+  end
+
+  RW & OTLP & LOKI --> NORM
+  NORM --> WAL
+  NORM --> HOT
+  HOT -- "1-tx flush" --> LAKE
+  HOT --> PARQ
+  COMP --> LAKE
+  COMP --> PARQ
+  LAKE -. "snapshot" .-> DB
+  PARQ --> DB
+  HOT -- "unflushed gens" --> DB
+  DB --> PROM & LOG & JAE
+```
+
+1. **Ingest** normalizes each request and applies the per-tenant limits.
+   It appends the data to the write-ahead log (WAL) and to the hot buffer,
+   a set of in-memory DuckDB tables, then acknowledges the request.
+2. **Flush** runs every `ingest.flush_interval`, or earlier when a signal's
+   hot buffer reaches `ingest.hot_max_bytes`. It writes the whole hot
+   generation to Parquet in **one DuckLake transaction**.
+3. **Queries** pin one lake snapshot and add exactly the hot generations
+   that snapshot does not yet contain. Flush, query and compaction can run
+   at the same time with no gaps and no double counting.
+4. **Compaction** merges small files and applies retention. It also expires
+   old snapshots and deletes files that are no longer referenced.
+
+PromQL and LogQL are compiled to DuckDB SQL; see
+[query languages](query-languages.md). The lake layout is described under
+[storage](#storage) below.
+
+## Deployment shapes
+
+![Standalone vs Split deployment](assets/standalone-vs-split.png)
+
+| Shape | Processes | Shared state | Freshness |
+|---|---|---|---|
+| **Standalone** | one obsd with all roles: `ingest`, `query`, `compact` | none: catalog, Parquet and WAL on one disk | Unflushed data is visible to queries immediately. |
+| **Split** | an ingester (`ingest,compact`) and one or more queriers (`query`) | Postgres catalog, S3-compatible bucket, Valkey (Redis-compatible) | Unflushed data is visible when the querier has `OBSD_INGESTER_URLS`; otherwise after a flush. |
+| **Split, three roles** | `ingest`, `query` and `compact` in separate processes | as above | as above |
+
+```mermaid
+flowchart TB
+  subgraph Standalone["Standalone (single process)"]
+    S_OBS["obsd (ingest + query + compact)"]
+    S_DISK["Local disk: DuckDB catalog + Parquet + WAL"]
+    S_OBS <--> S_DISK
+  end
+
+  subgraph Split["Split (separate write and read scaling)"]
+    ING["Ingester (ingest, compact)"]
+    QRY["Querier (query)"]
+    WAL["Persistent WAL volume"]
+    PG["Postgres (DuckLake catalog)"]
+    S3["S3 / RustFS (Parquet)"]
+    VK["Valkey (results cache + late marks)"]
+
+    ING --> WAL
+    ING <--> PG
+    ING --> S3
+    ING -- "late-write marks" --> VK
+    QRY <--> PG
+    QRY --> S3
+    QRY <--> VK
+    QRY -- "POST /internal/v1/hot (Arrow IPC)" --> ING
+  end
+```
+
+### Query consistency (`lake ∪ hot`)
+
+```mermaid
+sequenceDiagram
+  participant Client as Writer / Client
+  participant Ing as Ingester (WAL + Hot)
+  participant VK as Valkey (late marks)
+  participant Lake as DuckLake + Parquet
+  participant Qry as Querier
+
+  Client->>Ing: Push metrics / logs / traces
+  Ing->>Ing: Append WAL + hot DuckDB gen
+  Ing-->>Client: 200 / 204 OK
+  Ing->>VK: Publish late-write marks (split)
+
+  Note over Ing,Lake: Flush interval or hot_max_bytes reached
+  Ing->>Lake: 1-tx commit (Parquet + snapshot N)
+
+  Client->>Qry: PromQL / LogQL / Jaeger query
+  Qry->>Lake: Pin snapshot N
+  Qry->>Ing: Fetch hot gens > N (Arrow IPC)
+  Qry->>VK: Check / store cache (respecting late marks)
+  Qry-->>Client: Merged result (no gaps, no duplicates)
+```
+
+Both shapes have runnable examples in [`examples/`](../examples/).
+
+## Recommended setups
+
+Measured on a 4-vCPU DigitalOcean `c-4` VPS (Intel Xeon Platinum 8168 @
+2.70 GHz, 2 CPUs and 512 MiB per container, 2026-12-01 `v0.1.0` L5 run).
+Medians of 3 rotated passes; "2000" is the large corpus.
+
+| | Native | Standalone | Split |
+|---|---:|---:|---:|
+| Metrics ingest, 2000 | **490k/s** | 301k/s | 320k/s |
+| Logs ingest, 2000 | **191k/s** | 130k/s | 136k/s |
+| Spans ingest, 2000 | **147k/s** | 56k/s | 58k/s |
+| PromQL grouped rate, 2000 | 294 ms | **3.7 ms** | 10.0 ms |
+| LogQL count, 2000 | 255 ms | **40 ms** | 51 ms |
+| Trace search by service, 2000 | 513 ms | **59 ms** | 63 ms |
+| Mixed dashboard p95 | **101 ms** | 244 ms | 367 ms |
+| Write → visible | **10 ms** | 22 ms | 46 ms |
+| Peak working set | 602 MiB | **335 MiB** | 692 MiB |
+
+### 1. Default: standalone
+
+Use it for a team, a project or a small cluster, where one machine with one
+persistent disk is enough.
+
+- **Smallest footprint:** 335 MiB peak in total (vs 602 MiB Native and
+  692 MiB Split), with no Postgres, S3 or Valkey to run.
+- **Fresher than split:** about 22 ms from write to visible, against
+  about 46 ms.
+- **Fast queries over large data:**
+  - PromQL grouped rate over the large corpus: 3.7 ms (Prometheus: 294 ms)
+  - LogQL count over the large corpus: 40 ms (Loki: 255 ms)
+  - trace search by service: 59 ms (Jaeger: 513 ms)
+- **Back up** the volume that holds the catalog, the Parquet files and the
+  WAL.
+
+**Start:** [`examples/standalone`](../examples/standalone/).
+
+### 2. Split: separate scaling of writes and reads
+
+Use it when readers and writers must not share CPU and memory, when you
+want more than one querier, or when the data must live in object storage.
+
+- **Required settings:** without them a split deployment is slower to show
+  data, or less safe.
+  - **`OBSD_INGESTER_URLS` on every querier.** Without it, data shows up
+    only after a flush.
+  - **`OBSD_REDIS_ADDR` on every process.** Without it, the queriers run
+    without a results cache.
+  - **The ingester's WAL on a persistent volume.** Without it, losing the
+    container loses acknowledged, unflushed writes.
+  - **A Postgres catalog**, shared by all processes. A DuckDB-file or
+    SQLite catalog serves only one process.
+- **Costs:**
+  - Four more services to run: Postgres, S3 storage, Redis, and a second
+    obsd process.
+  - About 3× the idle memory of standalone.
+  - Freshness of 40–50 ms.
+- **Gains over standalone:**
+  - faster metrics ingest (300k against 263k/s)
+  - steadier dashboards during ingest (129 against 152 ms)
+- **Regression, fixed:** a native-histogram round briefly raised the
+  dashboard p95 during ingest; a follow-up fix more than repaid it
+  (327 → 249 ms, November 2026 A/B).
+
+**Start:** [`examples/split`](../examples/split/).
+
+### 3. When to keep Prometheus, Loki and Jaeger
+
+- **Sustained ingest is the bottleneck.** At the large corpus the native
+  stack is 1.6–1.8× faster on metrics, 1.7× on logs and 2.9–3.6× on
+  spans.
+- **Freshness under 10 ms matters.** Native shows a write in about 9 ms;
+  obsd takes 20–40 ms.
+- **You rely on alerting or recording rules,** or on LogQL features outside
+  obsd's [supported subset](query-languages.md#logql-subset).
+
+### Sizing
+
+Presets set the defaults; any key can be overridden. See
+[configuration](configuration.md#presets).
+
+| Preset | Catalog | Typical use |
+|---|---|---|
+| `small` | DuckDB file, single process | laptops, the examples, small standalone hosts |
+| `medium` | SQLite | one larger node |
+| `large` | Postgres, multi-process | split deployments |
+
+The examples raise the DuckDB memory limit to 512 MB and the container limit
+to 1 GiB. The benchmark limits (512 MiB container, 192 MB DuckDB) are a
+stress setting, not a recommendation.
+
+## Durability
+
+- **Acknowledgement:**
+  - With the default `OBSD_WAL_SYNC=batch`, a write is acknowledged after
+    it reaches the WAL, and the WAL is synced about every 10 ms.
+  - With `OBSD_WAL_SYNC=always`, the WAL is synced before each
+    acknowledgement.
+  - See [environment variables](environment.md).
+- **Crash recovery:**
+  - Acknowledged writes that were not flushed are replayed from the WAL on
+    restart.
+  - SIGKILL-after-acknowledgement tests show 0 lost and 0 duplicated
+    samples.
+  - This holds only if the WAL directory survives the restart.
+- **When the lake is unavailable** (object store, catalog, or Redis while
+  late writes are pending), flushes retry and unflushed data stays in
+  memory. Past `OBSD_HOT_BACKLOG_MAX_BYTES`, writes get 503 with
+  `Retry-After`. A flush whose commit outcome is unknown is resolved by its
+  commit token before anything is committed again, so a retry never
+  duplicates rows.
+- **A failed hot buffer** (an appender or WAL error) refuses writes until
+  restart. `/-/healthy` and `/ready` then return 503, so a liveness probe
+  restarts the process and WAL replay recovers the acknowledged writes.
+- **Lake:** Parquet files and the catalog. Back up the Postgres catalog and
+  the bucket together.
+
+## Storage
+
+| table | columns | partitioned by | flush sort order |
+|---|---|---|---|
+| `metrics_samples` | tenant_id, metric_name, series_id, ts, value (`NULL` = staleness marker) | tenant, year/month/day(ts) | tenant, metric, series, ts |
+| `metrics_histograms` | tenant_id, metric_name, series_id, ts, schema, zero bucket, count, sum, reset hint, positive/negative spans and buckets, custom bounds, stale | tenant, year/month/day(ts) | tenant, metric, series, ts |
+| `metrics_series` | tenant_id, day, series_id, metric_name, labels `MAP` (incl. `__name__`) | tenant, day | tenant, metric, series |
+| `metrics_metadata` | tenant_id, day, metric_name, type, unit, help | tenant | |
+| `logs` | tenant_id, ts, observed_ts, stream_id, service_name, severity_*, labels `MAP` (stream), attrs `MAP` (structured metadata), trace_id, span_id, body | tenant, day | tenant, service, stream, ts |
+| `spans` | tenant_id, trace_id, span_id, parent_span_id, service_name, name, kind, start/end_ts, duration_ns, status, scope, resource_attrs/attrs `MAP`, events/links JSON | tenant, day | tenant, trace_id, start |
+
+- **Series rows:** a series row is written once per series per day,
+  deduplicated in memory. Label matchers run on that small table, and
+  samples are then semi-joined on `series_id`.
+- **Series ids:** the canonical label set is a sorted
+  `MAP(VARCHAR, VARCHAR)` with `__name__` inside. The series id is the
+  xxhash64 of the sorted labels.
+- **Files:** plain Parquet under
+  `s3://<bucket>/<prefix>/main/<table>/tenant_id=…/year=…/…`, or the local
+  data path in standalone. The catalog maps snapshots to files.
+
+## Multi-tenancy
+
+- **Tenant id:** every table has a `tenant_id` column, which is also the
+  first sort and partition key.
+- **Header:** the tenant comes from `X-Scope-OrgID`; the header name is set
+  by `auth.tenant_header`. Without it, a request uses
+  `auth.default_tenant`, unless `auth.require_tenant: true`.
+- **Limits:** per-tenant ingest byte-rate and active-series limits. A
+  request over a limit gets HTTP 429 or gRPC `ResourceExhausted`.

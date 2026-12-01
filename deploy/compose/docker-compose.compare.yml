@@ -1,0 +1,131 @@
+# Compare/showdown stack: one obsgen batch fanned out to two contenders —
+#   go   : obsd (this repository)
+#   og   : the original stack — real Prometheus (remote write + OTLP
+#          receiver), real Loki (OTLP logs + push) and real Jaeger (OTLP)
+# Visualized twice: Grafana on :3300 and Perses on :38080.
+#
+#   docker compose -f deploy/compose/docker-compose.compare.yml up -d --build
+# (or: task dev:compare-up)
+#
+# Ports: 29000/29001 RustFS, 29090/24317/24318 obsd-go, 29095 Prometheus, 23100 Loki, 28686/24330 Jaeger UI/OTLP,
+# 3300 Grafana, 38080 Perses.
+name: obs-compare
+
+x-obsd: &obsd
+  build: {context: ../.., args: {VERSION: compare}}
+  image: obsd:dev
+  restart: unless-stopped
+
+services:
+  rustfs:
+    image: rustfs/rustfs:1.0.6
+    command: ["/data"]
+    environment:
+      RUSTFS_ACCESS_KEY: obsadmin
+      RUSTFS_SECRET_KEY: obsadmin123
+      RUSTFS_CONSOLE_ENABLE: "true"
+    ports:
+      - "${COMPARE_RUSTFS_PORT:-29000}:9000"
+      - "${COMPARE_RUSTFS_CONSOLE_PORT:-29001}:9001"
+    volumes: [rustfs-compare-data:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9000/health || exit 1"]
+      interval: 5s
+      retries: 20
+
+  # Contender 1: obsd.
+  obsd-go:
+    <<: *obsd
+    command: ["-config", "/etc/obsd/compose-compare.yaml"]
+    ports:
+      - "${COMPARE_OBSD_GO_HTTP_PORT:-29090}:9090"
+      - "${COMPARE_OBSD_GO_GRPC_PORT:-24317}:4317"
+      - "${COMPARE_OBSD_GO_OTLP_HTTP_PORT:-24318}:4318"
+    volumes: [obsd-go-data:/data]
+    depends_on: {rustfs: {condition: service_healthy}}
+
+  # Contender 2: the "og" reference stack. Prometheus receives the same
+  # remote-write batches as obsd and the same OTLP metrics through its
+  # native OTLP receiver.
+  prometheus:
+    image: prom/prometheus:v3.7.0
+    command:
+      - --config.file=/etc/prometheus/prometheus-bench.yml
+      - --web.enable-remote-write-receiver
+      - --web.enable-otlp-receiver
+      - --storage.tsdb.retention.time=1d
+    ports: ["${COMPARE_PROM_PORT:-29095}:9090"]
+    volumes: [../prometheus/prometheus-bench.yml:/etc/prometheus/prometheus-bench.yml:ro]
+    depends_on: {rustfs: {condition: service_healthy}}
+
+  # The og Loki: OTLP logs at /otlp/v1/logs and the same logfmt push batches.
+  loki:
+    image: grafana/loki:3.5.0
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    ports: ["${COMPARE_LOKI_PORT:-23100}:3100"]
+    volumes:
+      - ../loki/loki.yaml:/etc/loki/loki.yaml:ro
+      - loki-compare-data:/loki
+    depends_on: {rustfs: {condition: service_healthy}}
+
+  # The og Jaeger: OTLP traces via gRPC :4317, query UI on :16686.
+  jaeger:
+    image: jaegertracing/all-in-one:1.65.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+      MEMORY_MAX_TRACES: "1000000"
+    ports:
+      - "${COMPARE_JAEGER_PORT:-28686}:16686"
+      - "${COMPARE_JAEGER_OTLP_GRPC_PORT:-24330}:4317"
+    depends_on: {rustfs: {condition: service_healthy}}
+
+  # One generator, one batch of data, every target at once. The "og" target
+  # routes each signal the way the og stack wants it: OTLP/HTTP for metrics
+  # (Prometheus receiver) and logs (Loki receiver), gRPC traces to Jaeger,
+  # plus remote write and Loki push.
+  obsgen:
+    <<: *obsd
+    entrypoint: ["/usr/local/bin/obsgen"]
+    command:
+      - -interval
+      - 5s
+      - -target
+      - go,otlp=obsd-go:4317,http=http://obsd-go:9090
+      - -target
+      - og,traces=jaeger:4317,otlp-http-metrics=http://prometheus:9090/api/v1/otlp/v1/metrics,otlp-http-logs=http://loki:3100/otlp/v1/logs,write=http://prometheus:9090,loki=http://loki:3100
+    healthcheck: {disable: true}
+    depends_on:
+      obsd-go: {condition: service_healthy}
+      prometheus: {condition: service_started}
+      loki: {condition: service_started}
+      jaeger: {condition: service_started}
+
+  # --- visualization: both Grafana and Perses ----------------------------
+  grafana-compare:
+    image: grafana/grafana:12.2.0
+    ports: ["${COMPARE_GRAFANA_PORT:-3300}:3000"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes:
+      - ../grafana/provisioning-compare:/etc/grafana/provisioning:ro
+      - ../grafana/dashboards-compare:/var/lib/grafana/dashboards:ro
+    depends_on: [obsd-go, prometheus, loki, jaeger]
+
+  perses:
+    image: persesdev/perses:v0.55.0
+    command: ["-config", "/etc/perses/config.yaml"]
+    ports: ["${COMPARE_PERSES_PORT:-38080}:8080"]
+    volumes:
+      - ../perses/config.yaml:/etc/perses/config.yaml:ro
+      - ../perses/provisioning:/etc/perses/provisioning:ro
+    # No database volume: the distroless image cannot chown a fresh volume,
+    # and everything (project, datasources, dashboard) is re-provisioned from
+    # the mounted files on every start and every interval anyway.
+    depends_on: [obsd-go, prometheus, loki]
+
+volumes:
+  rustfs-compare-data:
+  obsd-go-data:
+  loki-compare-data:

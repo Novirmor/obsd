@@ -1,0 +1,85 @@
+# Environment variables
+
+Runtime and benchmark knobs introduced during optimization. Some are environment
+variables rather than config fields, so the config file and the
+`-print-config` output stay unchanged.
+
+The original configuration overrides use `OBS_*` (see the
+[configuration section](configuration.md#presets)); newer server
+knobs generally use `OBSD_*`. Test and benchmark tooling also uses both
+prefixes. These are existing interfaces, not interchangeable aliases.
+
+## Durability and ingest
+
+| Variable | Default | Meaning |
+|:---|:---|:---|
+| `OBSD_WAL_DIR` | `<catalog dsn>.obsd-wal` for a file catalog; beside the DuckDB temp directory for postgres; otherwise off | Write-ahead log directory, one log per signal. `off` disables the WAL: ACKed hot data can be lost on a crash. An explicit directory enables the WAL even without the `ingest` role. |
+| `OBSD_WAL_SYNC` | `batch` | `batch`: ACK follows the write, not fsync; both implementations attempt periodic sync at roughly 10 ms intervals, including under sustained traffic. Scheduling and disk latency mean this is not a hard deadline. OS crash or power loss can lose ACKed writes. `always`: fsync before ACK. `off`: no periodic fsync. All modes depend on WAL storage surviving restart. |
+| `OBSD_APPEND_LAG` | `50ms` | Target delay before buffered ACKed rows are made visible. Scheduling and load can delay the background pass; rows can also become visible on read, past `OBSD_APPEND_FLUSH_ROWS`, and at rotation. |
+| `OBSD_APPEND_FLUSH_ROWS` | `65536` | Rows buffered per signal before the appenders flush (at least 1). A smaller value saves little memory and costs log ingest (measured in the November 2026 rounds). |
+| `OBSD_OTLP_EXP_HISTOGRAMS` | `classic` | How OTLP exponential histograms are stored. `classic`: `_bucket`, `_sum` and `_count` series. `native`: native histograms, as Prometheus stores them ([details](query-languages.md)). Any other value stops the server at start-up. Set it on the ingesters in split mode. |
+| `OBSD_METRICS_HOT_MAX_BYTES` | `ingest.hot_max_bytes` | Go only: generation-size trigger for the metrics signal only. A larger value amortises the metrics flush sort/Parquet/commit cost; 16 MiB measured best on the 512 MiB benchmark profile. The hot buffer still grows in memory, so this is a memory-throughput trade. |
+| `OBSD_HOT_BACKLOG_MAX_BYTES` | 8 × `ingest.hot_max_bytes` | Limit on hot data that was rotated for a lake flush but is not committed yet. It grows while flushes fail (object store, catalog or Redis unavailable). Past it, writes get 503 with `Retry-After` (gRPC `Unavailable`) instead of growing memory until DuckDB fails. `0` turns the limit off. `obsd_hot_backlog_bytes` shows the current value. |
+| `OBSD_TRACES_HOT_MAX_BYTES` | `ingest.hot_max_bytes` | Generation-size trigger for the traces signal only. Each flush has a fixed cost of about 25–40 ms (DuckLake commit, a new file, rotation), and at 8 MB a span generation holds only about 20k spans, so span ingest flushes back to back. 16–64 MB cut 400k-span ingest time by 10–15% on a workstation; on a VPS 32 MB gave +5% spans/s for about +150 MiB peak memory in a 512 MiB container, so the default stays. Same memory trade as above. |
+
+## Queries and caching
+
+| Variable | Default | Meaning |
+|:---|:---|:---|
+| `OBSD_RESULTS_CACHE_BYTES` | `16777216` (16 MiB) | Size of the in-process PromQL range-query results cache. `0` disables it. With Redis, only `0` matters (it disables the cache). |
+| `OBSD_RESULTS_CACHE_LATE` | `5m` | Lateness bound. Cached points are never newer than `now − bound`. Writes with samples older than the bound mark their series, and results that contain those series are recomputed. |
+| `OBSD_REDIS_ADDR` | unset | Redis `host:port` for split deployments, set on every ingester and querier. Queriers keep cache entries there, and ingesters publish late-write marks. Without it, a split querier runs no cache, because it cannot see the ingesters' late writes. Standalone ignores it and uses the in-process cache. Run Redis with `maxmemory` and `maxmemory-policy volatile-lru`. Redis is also on the write path for late samples: an ingester publishes their marks before the rows reach a querier or the lake. While Redis is unreachable, queries over those rows fail and flushes carrying them retry (bounded by `OBSD_HOT_BACKLOG_MAX_BYTES`). The ingester retries the marks every second; `obsd_late_marks_pending` shows how many wait. On-time writes do not need Redis. |
+| `OBSD_DUCKSTREAM` | `on` | Go only: `on` or `off`. `off` makes the grouped-rate scan use Arrow instead of the streaming C scan. The streaming scan is active only with the pinned duckdb-go version. |
+
+## Split mode
+
+| Variable | Default | Meaning |
+|:---|:---|:---|
+| `OBSD_INGESTER_URLS` | unset | Querier only (`query` role without `ingest`): comma-separated base URLs of every ingester. The querier then reads their unflushed hot data through `POST /internal/v1/hot`, so freshness is tens of milliseconds instead of the flush interval. |
+| `OBSD_HOT_GRACE` | `5s` | Ingester only: how long flushed generations stay readable for queriers that pinned an older lake version. A querier older than that gets a 409 and retries on a newer snapshot. |
+
+## Server
+
+| Variable | Default | Meaning |
+|:---|:---|:---|
+| `OBSD_HTTP_READ_TIMEOUT` | `2m` | Time a client gets to send a whole HTTP request, body included, on every HTTP listener. It stops a client from holding a connection by sending a body slowly. `0` turns it off. Responses have no write timeout; `query.timeout` bounds query work. |
+
+## Diagnostics and experiments
+
+| Variable | Default | Meaning |
+|:---|:---|:---|
+| `OBSD_PPROF_ADDR` | unset | Profiling listener address, such as `127.0.0.1:6060`, serving `net/http/pprof`. |
+| `OBSD_MUTEX_PROFILE_RATE` | unset (off) | Go only: `runtime.SetMutexProfileFraction` at startup. `1` records every contention event; a larger rate samples one in n. Both profiles are empty until armed, and arming has a CPU cost, so leave it off outside measurement runs. |
+| `OBSD_BLOCK_PROFILE_RATE` | unset (off) | Go only: `runtime.SetBlockProfileRate`, in nanoseconds, at startup. `1` records every blocking event. Needed for `/debug/pprof/block` to return samples. |
+| `OBSD_DUCKDB_SETTINGS` | unset | Go only: extra DuckDB settings, `name=value;name=value`, applied at startup. Names must match `[a-z_]+`, and values are quoted. Meant for experiments such as `allocator_flush_threshold`. |
+
+## Benchmark harness only
+
+| Variable | Meaning |
+|:---|:---|
+| `OBS_MODES_IMAGE` | Image for `deploy/compose/docker-compose.modes.yml` (default `obsd:modes`). |
+| `OBSD_CPUS` | CPU limit per obsd container in the modes compose (default 2; 6 matches the native stack's total). |
+
+## Validation
+
+Every `OBSD_*` server variable is read at start-up, for every role, by
+`internal/envvar`. An empty variable means the default; a bad value stops
+the process with one message form: `OBSD_NAME="value": want …`.
+
+- `OBSD_APPEND_LAG`, `OBSD_HOT_GRACE` and `OBSD_RESULTS_CACHE_LATE` take Go
+  durations in whole milliseconds (`OBSD_RESULTS_CACHE_LATE` at least
+  `1ms`). The accepted forms are in `test/fixtures/runtime-duration.txt`
+  and `test/fixtures/cache-options.txt`.
+- Byte sizes (`OBSD_*_HOT_MAX_BYTES`, `OBSD_HOT_BACKLOG_MAX_BYTES`) take a
+  count or a unit, as in the config file (`64MB`).
+  `OBSD_RESULTS_CACHE_BYTES` takes a plain count.
+- Choices (`OBSD_WAL_SYNC`, `OBSD_OTLP_EXP_HISTOGRAMS`, `OBSD_DUCKSTREAM`)
+  accept only their listed values.
+- **Set the same `OBSD_RESULTS_CACHE_LATE` on every ingester and
+  querier.** Validation cannot detect differences across processes, and
+  mismatched values can make shared cached results stale.
+
+YAML environment expansion follows Go's `os.ExpandEnv`, including special
+variable names and malformed braces. The test cases are in
+`test/fixtures/env-expansion.txt`; the rename policy is in
+[naming and compatibility](naming.md).

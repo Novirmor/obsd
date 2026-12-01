@@ -1,0 +1,14 @@
+# Both nodes attach the same DuckLake catalog and S3 prefix.
+preset: small
+s3:
+  endpoint: rustfs:9000
+  bucket: obs-split
+storage:
+  catalog: {type: postgres, dsn: "host=postgres dbname=ducklake user=ducklake password=ducklake"}
+  extension_dir: /opt/duckdb_extensions
+ingest:
+  hot_max_bytes: 8MB
+  flush_interval: 5s
+query:
+  duckdb: {threads: 2, memory_limit: 192MB, temp_directory: /data/spill}
+  max_concurrent: 1

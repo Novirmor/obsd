@@ -1,0 +1,12 @@
+# Standalone: a DuckDB-file catalog and local Parquet on the /data volume.
+# The WAL defaults to /data/catalog.ducklake.obsd-wal, on the same volume,
+# so acknowledged but unflushed writes survive a container restart.
+preset: small
+storage:
+  catalog: {type: duckdb, dsn: /data/catalog.ducklake}
+  local_data_path: /data/parquet
+  extension_dir: /opt/duckdb_extensions
+ingest:
+  flush_interval: 15s
+query:
+  duckdb: {threads: 2, memory_limit: 512MB, temp_directory: /data/spill}

@@ -1,0 +1,91 @@
+apiVersion: 1
+# Datasources for the compare/showdown stack: every contender gets its own
+# Prometheus, Loki and Jaeger entry, so the same query can be run side by
+# side. UIDs are prefixed cmp- to never collide with the main stack.
+# "$$" escapes "$" from Grafana's provisioning env-var expansion.
+datasources:
+  # --- contender 1: obsd ---------------------------------------------------
+  - name: go obsd metrics
+    uid: cmp-go-prom
+    type: prometheus
+    access: proxy
+    url: http://obsd-go:9090
+    isDefault: true
+    jsonData:
+      httpMethod: POST
+      prometheusType: Prometheus
+      prometheusVersion: 3.0.0
+      timeInterval: 5s
+      httpHeaderName1: X-Scope-OrgID
+    secureJsonData:
+      httpHeaderValue1: default
+
+  - name: go obsd logs
+    uid: cmp-go-loki
+    type: loki
+    access: proxy
+    url: http://obsd-go:9090
+    jsonData:
+      maxLines: 1000
+      httpHeaderName1: X-Scope-OrgID
+      derivedFields:
+        - name: TraceID
+          matcherType: label
+          matcherRegex: trace_id
+          datasourceUid: cmp-go-jaeger
+          url: "$${__value.raw}"
+          urlDisplayLabel: View trace
+    secureJsonData:
+      httpHeaderValue1: default
+
+  - name: go obsd traces
+    uid: cmp-go-jaeger
+    type: jaeger
+    access: proxy
+    url: http://obsd-go:9090/jaeger
+    jsonData:
+      httpHeaderName1: X-Scope-OrgID
+      nodeGraph: {enabled: true}
+      tracesToLogsV2:
+        datasourceUid: cmp-go-loki
+        spanStartTimeShift: "-5m"
+        spanEndTimeShift: "5m"
+        customQuery: true
+        query: '{service_name=~".+"} | trace_id="$${__trace.traceId}"'
+      tracesToMetrics:
+        datasourceUid: cmp-go-prom
+        spanStartTimeShift: "-10m"
+        spanEndTimeShift: "10m"
+        queries:
+          - name: Request rate
+            query: 'sum(rate(http_server_requests_total[1m]))'
+    secureJsonData:
+      httpHeaderValue1: default
+
+  # --- contender 2: the "og" originals ------------------------------------
+  - name: og prometheus
+    uid: cmp-og-prom
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    jsonData:
+      httpMethod: POST
+      prometheusType: Prometheus
+      prometheusVersion: 3.0.0
+      timeInterval: 5s
+
+  - name: og loki
+    uid: cmp-og-loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    jsonData:
+      maxLines: 1000
+
+  - name: og jaeger
+    uid: cmp-og-jaeger
+    type: jaeger
+    access: proxy
+    url: http://jaeger:16686
+    jsonData:
+      nodeGraph: {enabled: true}

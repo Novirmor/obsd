@@ -1,0 +1,28 @@
+# large: separate ingest / query / compact processes sharing a Postgres catalog.
+ingest:
+  flush_interval: 60s
+  hot_max_bytes: 2GB
+  max_request_bytes: 64MB
+  series_cache_entries: 20000000
+storage:
+  catalog: {type: postgres, dsn: "host=localhost dbname=ducklake user=ducklake password=ducklake"}
+  parquet: {row_group_size: 262144, compression: zstd, compression_level: 3}
+  target_file_size: 512MB
+compaction:
+  interval: 2m
+  snapshot_max_age: 30m
+  cleanup_min_age: 2h
+  retention_check_interval: 30m
+retention: {metrics: 2160h, logs: 720h, traces: 336h}
+query:
+  duckdb: {threads: 0, memory_limit: 32GB}
+  max_concurrent: 64
+  timeout: 2m
+  max_samples: 500000000
+  max_points_per_series: 11000
+logql:
+  max_metric_lines: 100000000
+traces:
+  id_lookup_window: 336h
+limits:
+  per_tenant: {max_active_series: 20000000, ingest_rate_bytes: 500MB, ingest_burst_bytes: 2GB}

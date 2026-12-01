@@ -1,0 +1,16 @@
+# Split: both processes attach the same Postgres catalog and S3 prefix.
+# Example credentials; in production pass them as OBS_S3_ACCESS_KEY,
+# OBS_S3_SECRET_KEY and OBS_CATALOG_DSN instead.
+preset: small
+s3:
+  endpoint: rustfs:9000
+  bucket: obsd
+  access_key: obsadmin
+  secret_key: obsadmin123
+storage:
+  catalog: {type: postgres, dsn: "host=postgres dbname=ducklake user=ducklake password=ducklake"}
+  extension_dir: /opt/duckdb_extensions
+ingest:
+  flush_interval: 15s
+query:
+  duckdb: {threads: 2, memory_limit: 512MB, temp_directory: /data/spill}

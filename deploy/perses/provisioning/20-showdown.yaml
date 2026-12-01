@@ -1,0 +1,246 @@
+# The showdown dashboard: identical queries against every contender.
+# Overlay panels run one query per datasource and tell the series apart with
+# seriesNameFormat; the logs row has one LogsTable per contender.
+#
+# Traces are visualized in Grafana (Jaeger datasource) and Jaeger's own UI:
+# Perses speaks Tempo, not Jaeger.
+kind: Dashboard
+metadata:
+  name: showdown
+  project: default
+spec:
+  display:
+    name: Observability Showdown
+    description: obsgen fans one batch of telemetry out to obsd and the original Prometheus/Loki/Jaeger.
+  duration: 1h
+  panels:
+    reqRate:
+      kind: Panel
+      spec:
+        display:
+          name: Requests /s (OTLP metrics)
+        plugin:
+          kind: TimeSeriesChart
+          spec: {}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: sum(rate(http_server_requests_total[1m]))
+                  datasource: {kind: PrometheusDatasource, name: go-metrics}
+                  seriesNameFormat: go obsd
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: sum(rate(http_server_requests_total[1m]))
+                  datasource: {kind: PrometheusDatasource, name: og-metrics}
+                  seriesNameFormat: og prometheus
+    errRatio:
+      kind: Panel
+      spec:
+        display:
+          name: Error ratio
+        plugin:
+          kind: TimeSeriesChart
+          spec: {}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: sum(rate(http_server_requests_total{error="true"}[2m])) / sum(rate(http_server_requests_total[2m]))
+                  datasource: {kind: PrometheusDatasource, name: go-metrics}
+                  seriesNameFormat: go obsd
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: sum(rate(http_server_requests_total{error="true"}[2m])) / sum(rate(http_server_requests_total[2m]))
+                  datasource: {kind: PrometheusDatasource, name: og-metrics}
+                  seriesNameFormat: og prometheus
+    p95:
+      kind: Panel
+      spec:
+        display:
+          name: Latency p95 (OTLP histogram)
+        plugin:
+          kind: TimeSeriesChart
+          spec: {}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket[2m])))
+                  datasource: {kind: PrometheusDatasource, name: go-metrics}
+                  seriesNameFormat: go obsd
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket[2m])))
+                  datasource: {kind: PrometheusDatasource, name: og-metrics}
+                  seriesNameFormat: og prometheus
+    mem:
+      kind: Panel
+      spec:
+        display:
+          name: Memory usage (OTLP gauge)
+        plugin:
+          kind: TimeSeriesChart
+          spec: {}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: process_memory_usage_bytes
+                  datasource: {kind: PrometheusDatasource, name: go-metrics}
+                  seriesNameFormat: go obsd
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  query: process_memory_usage_bytes
+                  datasource: {kind: PrometheusDatasource, name: og-metrics}
+                  seriesNameFormat: og prometheus
+    logRateGo:
+      kind: Panel
+      spec:
+        display:
+          name: Log lines/s — go obsd
+        plugin:
+          kind: TimeSeriesChart
+          spec: {}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: LokiTimeSeriesQuery
+                spec:
+                  query: sum by (service_name) (rate({service_name=~".+"}[1m]))
+                  datasource: {kind: LokiDatasource, name: go-logs}
+    logRateOg:
+      kind: Panel
+      spec:
+        display:
+          name: Log lines/s — og Loki
+        plugin:
+          kind: TimeSeriesChart
+          spec: {}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: LokiTimeSeriesQuery
+                spec:
+                  query: sum by (service_name) (rate({service_name=~".+"}[1m]))
+                  datasource: {kind: LokiDatasource, name: og-logs}
+    logsGo:
+      kind: Panel
+      spec:
+        display:
+          name: Logs — go obsd
+        plugin:
+          kind: LogsTable
+          spec:
+            showTime: true
+        queries:
+          - kind: LogQuery
+            spec:
+              plugin:
+                kind: LokiLogQuery
+                spec:
+                  query: '{service_name=~".+"}'
+                  datasource: {kind: LokiDatasource, name: go-logs}
+    logsOg:
+      kind: Panel
+      spec:
+        display:
+          name: Logs — og Loki
+        plugin:
+          kind: LogsTable
+          spec:
+            showTime: true
+        queries:
+          - kind: LogQuery
+            spec:
+              plugin:
+                kind: LokiLogQuery
+                spec:
+                  query: '{service_name=~".+"}'
+                  datasource: {kind: LokiDatasource, name: og-logs}
+
+  layouts:
+    - kind: Grid
+      spec:
+        display:
+          title: Metrics — one generator, three backends
+          collapse:
+            open: true
+        items:
+          - x: 0
+            y: 0
+            width: 24
+            height: 6
+            content:
+              $ref: "#/spec/panels/reqRate"
+          - x: 0
+            y: 6
+            width: 12
+            height: 6
+            content:
+              $ref: "#/spec/panels/errRatio"
+          - x: 12
+            y: 6
+            width: 12
+            height: 6
+            content:
+              $ref: "#/spec/panels/p95"
+          - x: 0
+            y: 12
+            width: 24
+            height: 6
+            content:
+              $ref: "#/spec/panels/mem"
+    - kind: Grid
+      spec:
+        display:
+          title: Logs
+          collapse:
+            open: true
+        items:
+          - x: 0
+            y: 0
+            width: 12
+            height: 6
+            content:
+              $ref: "#/spec/panels/logRateGo"
+          - x: 12
+            y: 0
+            width: 12
+            height: 6
+            content:
+              $ref: "#/spec/panels/logRateOg"
+          - x: 0
+            y: 6
+            width: 12
+            height: 10
+            content:
+              $ref: "#/spec/panels/logsGo"
+          - x: 12
+            y: 6
+            width: 12
+            height: 10
+            content:
+              $ref: "#/spec/panels/logsOg"

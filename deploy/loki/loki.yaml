@@ -1,0 +1,43 @@
+# Single-node Loki for the bench profile: filesystem storage, single tenant.
+auth_enabled: false
+server:
+  http_listen_port: 3100
+common:
+  path_prefix: /loki
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+schema_config:
+  configs:
+    - from: "2020-10-24"
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+storage_config:
+  tsdb_shipper:
+    active_index_directory: /loki/tsdb-index
+    cache_location: /loki/tsdb-cache
+  filesystem:
+    directory: /loki/chunks
+ingester:
+  wal:
+    enabled: true
+    dir: /loki/wal
+limits_config:
+  allow_structured_metadata: true
+  # The bench pushes far above Loki's tiny defaults; raise them so we
+  # measure the engine, not the throttle (mirrors compose-bench.yaml).
+  ingestion_rate_mb: 500
+  ingestion_burst_size_mb: 1000
+  per_stream_rate_limit: 100MB
+  per_stream_rate_limit_burst: 200MB
+analytics:
+  reporting_enabled: false

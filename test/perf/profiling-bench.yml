@@ -1,0 +1,15 @@
+# Compose overlay that publishes obsd-bench's pprof listener on loopback only,
+# for the `bench` profile in docker-compose.yml (obsd vs Prometheus/Loki/Jaeger).
+#
+#   docker compose -f deploy/compose/docker-compose.yml -f test/perf/profiling-bench.yml \
+#     --profile bench -p obs-bench up -d --wait rustfs prometheus-bench loki jaeger obsd-bench
+#   PPROF=http://127.0.0.1:16060 python3 test/perf/profile.py --name bench
+services:
+  obsd-bench:
+    environment:
+      OBSD_PPROF_ADDR: "0.0.0.0:6060"
+      # Uncomment to make block/mutex profiles non-empty:
+      # OBSD_BLOCK_PROFILE_RATE: "1"
+      # OBSD_MUTEX_PROFILE_RATE: "1"
+    ports:
+      - "127.0.0.1:${BENCH_OBSD_PROF_PORT:-16060}:6060"

@@ -1,0 +1,37 @@
+// Grafana Alloy scraping Prometheus endpoints and tailing logs into obsd.
+// Standalone: localhost:9090; split: the ingester, :19090.
+
+prometheus.scrape "apps" {
+  targets = [
+    { "__address__" = "localhost:9090", "job" = "obsd" },
+    { "__address__" = "app1:8080",      "job" = "my-app" },
+  ]
+  scrape_interval = "15s"
+  forward_to      = [prometheus.remote_write.obsd.receiver]
+}
+
+prometheus.remote_write "obsd" {
+  endpoint {
+    url = "http://localhost:9090/api/v1/write"
+    headers = {
+      "X-Scope-OrgID" = "default",
+    }
+    send_native_histograms = true
+  }
+}
+
+local.file_match "app_logs" {
+  path_targets = [{ "__path__" = "/var/log/my-app/*.log", "job" = "my-app" }]
+}
+
+loki.source.file "app_logs" {
+  targets    = local.file_match.app_logs.targets
+  forward_to = [loki.write.obsd.receiver]
+}
+
+loki.write "obsd" {
+  endpoint {
+    url       = "http://localhost:9090/loki/api/v1/push"
+    tenant_id = "default"
+  }
+}

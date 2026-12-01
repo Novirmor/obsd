@@ -1,0 +1,36 @@
+name: Bug report
+description: Report a bug in obsd
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: obsd version
+      description: Output of `obsd -version` or `obsd_build_info` on `/metrics`.
+      placeholder: "v0.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment shape
+      options:
+        - Standalone
+        - Split (ingester + querier)
+        - Local binary / dev
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Minimal config, ingested payload, or query that triggers the issue.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected vs actual behavior
+    validations:
+      required: true

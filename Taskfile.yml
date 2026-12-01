@@ -1,0 +1,119 @@
+version: '3'
+
+includes:
+  test: ./taskfiles/test.yml
+  dev: ./taskfiles/dev.yml
+  perf: ./taskfiles/perf.yml
+  vps: ./taskfiles/vps.yml
+  security: ./taskfiles/security.yml
+
+vars:
+  VERSION:
+    sh: git describe --always --dirty 2>/dev/null || cat .version 2>/dev/null || echo dev
+  LDFLAGS: -X github.com/novirmor/obsd/internal/server.Version={{.VERSION}}
+
+tasks:
+  default:
+    desc: List all tasks
+    cmds:
+      - task --list
+
+  tools:
+    desc: Install the pinned toolchain (mise install)
+    cmds:
+      - mise install
+
+  hooks:
+    desc: Install the git hooks (pre-commit and pre-push) in this clone
+    cmds:
+      - pre-commit install --install-hooks
+
+  build:
+    desc: Build obsd and obsgen into bin/
+    cmds:
+      - go build -tags duckdb_arrow -ldflags "{{.LDFLAGS}}" -o bin/obsd ./cmd/obsd
+      - go build -o bin/obsgen ./cmd/obsgen
+    sources:
+      - "**/*.go"
+      - go.mod
+      - go.sum
+    generates:
+      - bin/obsd
+      - bin/obsgen
+
+  fmt:
+    desc: Format all Go (gofumpt) and Python (ruff) code
+    cmds:
+      - gofumpt -w ./cmd ./internal ./test
+      - ruff format tools test
+
+  fmt-check:
+    desc: Fail if any Go file is not gofumpt-ed
+    cmds:
+      - cmd: |
+          out=$(gofumpt -l ./cmd ./internal ./test)
+          if [ -n "$out" ]; then echo "not gofumpt-ed (run task fmt):"; echo "$out"; exit 1; fi
+        silent: true
+
+  tidy-check:
+    desc: Fail if go.mod or go.sum need go mod tidy (both modules)
+    cmds:
+      - go mod tidy -diff
+      - cd test/compliance && go mod tidy -diff
+
+  vet:
+    desc: Run go vet over the production build (duckdb_arrow), both modules
+    cmds:
+      - go vet -tags duckdb_arrow ./...
+      - cd test/compliance && go vet -tags duckdb_arrow ./...
+
+  lint:
+    desc: Performance and complexity lint (.golangci.yml), both modules; non-zero on findings
+    cmds:
+      - golangci-lint run ./...
+      - cd test/compliance && golangci-lint run ./...
+
+  lint-py:
+    desc: Lint, format-check and type-check Python scripts (ruff, ty)
+    cmds:
+      - ruff check tools test
+      - ruff format --check tools test
+      - ty check tools test
+
+  complexity:
+    desc: Check cyclomatic and cognitive complexity (gocyclo, gocognit <= 30; ruff C901 <= 15)
+    cmds:
+      - golangci-lint run --default=none --enable=gocyclo,gocognit ./...
+      - ruff check --select C901 tools test
+
+  deadcode:
+    desc: Fail if unreachable Go functions exist (including test callers)
+    cmds:
+      - cmd: |
+          out=$(deadcode -test -tags duckdb_arrow ./cmd/obsd ./cmd/obsgen ./cmd/obsbench ./internal/...)
+          if [ -n "$out" ]; then echo "unreachable Go functions:"; echo "$out"; exit 1; fi
+        silent: true
+
+  security:
+    desc: "Security umbrella: secrets (gitleaks), Go vulns (govulncheck) and fs/misconfig scan (trivy)"
+    cmds:
+      - task: security:all
+
+  vuln:
+    desc: Alias for task security:vuln (govulncheck, both modules)
+    cmds:
+      - task: security:vuln
+
+  check:
+    desc: "Local gate (pre-push): L1 static checks + L2 in-process tests, deadcode, security scanners"
+    cmds:
+      - task: test:l1
+      - task: test:l2
+
+  ci:
+    desc: "Full local gate before a merge into main: L1 + L2 + L3 + L4 (needs Docker); each suite runs once"
+    cmds:
+      - task: test:l1
+      - task: test:l2
+      - task: test:l3
+      - task: test:l4

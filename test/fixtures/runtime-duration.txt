@@ -1,0 +1,17 @@
+# input|milliseconds; ~ means empty/default (50ms), ERR means rejected
+~|50
+0|0
+0s|0
+50ms|50
+1h|3600000
+1m30s|90000
+1.5s|1500
+1000us|1
+1500us|ERR
+-1s|ERR
+-0.5ms|ERR
+1000|ERR
+ 5s|ERR
+bad|ERR
+NaN|ERR
+1d|ERR

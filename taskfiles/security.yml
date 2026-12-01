@@ -1,0 +1,30 @@
+version: '3'
+
+tasks:
+  all:
+    desc: Run all security scanners (secrets, govulncheck, trivy fs)
+    cmds:
+      - task: secrets
+      - task: vuln
+      - task: trivy
+
+  secrets:
+    desc: Scan git history and tree for leaked secrets (gitleaks)
+    cmds:
+      - gitleaks git --redact --no-banner
+
+  vuln:
+    desc: Run govulncheck over the production build (duckdb_arrow), both modules
+    cmds:
+      - govulncheck -tags duckdb_arrow ./...
+      - cd test/compliance && govulncheck -tags duckdb_arrow ./...
+
+  trivy:
+    desc: Scan repository filesystem for HIGH/CRITICAL vulnerabilities, misconfigs and secrets (trivy)
+    cmds:
+      - trivy fs --scanners vuln,misconfig,secret --severity HIGH,CRITICAL --exit-code 1 --skip-dirs bin --skip-dirs bench --skip-dirs data .
+
+  trivy-image:
+    desc: Scan the built obsd:dev container image for HIGH/CRITICAL vulnerabilities (run "task dev:image" first)
+    cmds:
+      - trivy image --severity HIGH,CRITICAL --exit-code 1 obsd:dev

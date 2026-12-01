@@ -1,0 +1,54 @@
+# Documentation
+
+Start with the [project README](../README.md). It covers the quick start,
+the status, how to choose a setup and the limitations.
+
+## Using obsd
+
+- [Architecture and recommended setups](architecture.md): data flow,
+  storage, standalone vs split, durability, and which setup to pick based
+  on measurements.
+- [Examples](../examples/README.md): runnable standalone and split stacks,
+  client configurations and a smoke test.
+- [Configuration and operations](configuration.md): config file, presets,
+  roles, tenants, limits, operations endpoints.
+- [Environment variables](environment.md): runtime knobs, the secret and
+  endpoint overrides, benchmark switches.
+- [Query languages and protocols](query-languages.md): PromQL → SQL, the
+  LogQL subset, the Jaeger API, OTLP and remote-write mapping.
+
+## Developing obsd
+
+- [Roadmap](roadmap.md): direction, priorities and the planned stages.
+- [Architectural notes](architecture-notes.md): the load-bearing bets
+  (DuckLake, the shared engine, the two query engines), the open
+  questions to decide consciously, and what to protect as contracts.
+- [AGENTS.md](../AGENTS.md): how coding agents (and people) work in this
+  repository: building and testing, contracts, performance and
+  documentation rules, and which agent skill to read when.
+- [Agent skills](../.agents/skills/): step-by-step workflows (verify a
+  change, run L4, A/B, sync docs, L5, merge a round) and the rules of the
+  store, the query engines and the API contract. People can follow them as
+  checklists.
+- [Contributing](../CONTRIBUTING.md): setup, hooks, test layers,
+  conventions.
+- [AI assistance](ai-assistance.md): how AI agents took part in the
+  development, what every change had to survive, and why the public git
+  history looks the way it does.
+- [Testing and benchmarks](testing.md): correctness suites, conformance,
+  the compare stack, the performance tools and the test layers.
+- [Project and interface map](project-map.md): binaries, flags,
+  environment, task groups and data lifecycle.
+- [Naming and compatibility](naming.md): conventions for new interfaces.
+- [Split Redis test](split-redis-test.md): split-mode hot reads, Redis
+  cache invalidation and the internal hot-read contract.
+- [Go performance tooling](go-perf-tooling.md): profiling, benchstat, PGO.
+- [Performance guidance](performance-guidance.md) and
+  [lessons learned](lessons-learned.md).
+- [VPS benchmark host](vps-benchmark-host.md): disposable DigitalOcean
+  droplets; host lifecycle in [deploy/vps](../deploy/vps/README.md).
+- [Benchmark methodology](benchmarks.md).
+
+The private development history, outside this repository, holds the
+dated benchmark sessions and results, the research notes and the removed
+Rust port.

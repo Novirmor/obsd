@@ -1,0 +1,28 @@
+# small: laptop / dev. Single process, DuckDB-file catalog.
+ingest:
+  flush_interval: 15s
+  hot_max_bytes: 64MB
+  max_request_bytes: 4MB
+  series_cache_entries: 100000
+storage:
+  catalog: {type: duckdb, dsn: ./data/catalog.ducklake}
+  parquet: {row_group_size: 65536, compression: zstd, compression_level: 1}
+  target_file_size: 64MB
+compaction:
+  interval: 10m
+  snapshot_max_age: 1h
+  cleanup_min_age: 1h
+  retention_check_interval: 1h
+retention: {metrics: 72h, logs: 72h, traces: 72h}
+query:
+  duckdb: {threads: 2, memory_limit: 1GB}
+  max_concurrent: 4
+  timeout: 30s
+  max_samples: 5000000
+  max_points_per_series: 11000
+logql:
+  max_metric_lines: 1000000
+traces:
+  id_lookup_window: 72h
+limits:
+  per_tenant: {max_active_series: 100000, ingest_rate_bytes: 5MB, ingest_burst_bytes: 20MB}

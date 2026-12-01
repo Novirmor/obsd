@@ -1,0 +1,59 @@
+apiVersion: 1
+# "$$" escapes "$" from Grafana's provisioning env-var expansion.
+datasources:
+  - name: obsd metrics
+    uid: obsd-prom
+    type: prometheus
+    access: proxy
+    url: http://obsd:9090
+    isDefault: true
+    jsonData:
+      httpMethod: POST
+      prometheusType: Prometheus
+      prometheusVersion: 3.0.0
+      timeInterval: 5s
+      httpHeaderName1: X-Scope-OrgID
+    secureJsonData:
+      httpHeaderValue1: default
+
+  - name: obsd logs
+    uid: obsd-loki
+    type: loki
+    access: proxy
+    url: http://obsd:9090
+    jsonData:
+      maxLines: 1000
+      httpHeaderName1: X-Scope-OrgID
+      derivedFields:
+        - name: TraceID
+          matcherType: label
+          matcherRegex: trace_id
+          datasourceUid: obsd-jaeger
+          url: "$${__value.raw}"
+          urlDisplayLabel: View trace
+    secureJsonData:
+      httpHeaderValue1: default
+
+  - name: obsd traces
+    uid: obsd-jaeger
+    type: jaeger
+    access: proxy
+    url: http://obsd:9090/jaeger
+    jsonData:
+      httpHeaderName1: X-Scope-OrgID
+      nodeGraph: {enabled: true}
+      tracesToLogsV2:
+        datasourceUid: obsd-loki
+        spanStartTimeShift: "-5m"
+        spanEndTimeShift: "5m"
+        customQuery: true
+        query: '{service_name=~".+"} | trace_id="$${__trace.traceId}"'
+      tracesToMetrics:
+        datasourceUid: obsd-prom
+        spanStartTimeShift: "-10m"
+        spanEndTimeShift: "10m"
+        queries:
+          - name: Request rate
+            query: 'sum(rate(http_server_requests_total[1m]))'
+    secureJsonData:
+      httpHeaderValue1: default

@@ -1,0 +1,7 @@
+# Bench reference Prometheus: passive receiver, no scrapes beyond itself,
+# no remote write (the bench tool pushes to it directly).
+global:
+  scrape_interval: 30s
+scrape_configs:
+  - job_name: prometheus
+    static_configs: [{targets: ["localhost:9090"]}]

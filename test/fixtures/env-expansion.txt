@@ -1,0 +1,14 @@
+# Input|expected after expansion; OBS_EXPAND_VALUE=alpha, 1=digit, $ is unset.
+start$OBS_EXPAND_VALUE/end|startalpha/end
+start${OBS_EXPAND_VALUE}end|startalphaend
+start$OBS_EXPAND_MISSING/end|start/end
+start${}end|startend
+start${unfinished|startunfinished
+start$1tail|startdigittail
+start${1}tail|startdigittail
+start$$end|startend
+start$?end|startend
+start$/end|start$/end
+start$|start$
+start$é/end|start$é/end
+start${OBS_EXPAND_VALUE}${OBS_EXPAND_VALUE}end|startalphaalphaend

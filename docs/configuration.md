@@ -1,0 +1,125 @@
+# Configuration and operations
+
+```
+obsd -config file.yaml [-preset small|medium|large] [-roles ingest,query,compact] [-print-config]
+```
+
+- **Config file:** it selects a preset and can override any key.
+  `-print-config` prints the merged result.
+- **Presets:** embedded in the binary (`internal/config/presets/`).
+- **Roles:** `-roles` chooses which roles a process runs. The default is
+  all three.
+- **Environment:** runtime knobs (`OBSD_*`) and the overrides for secrets
+  and endpoints are listed in [environment variables](environment.md).
+  - The overrides are `OBS_S3_ENDPOINT`, `OBS_S3_ACCESS_KEY`,
+    `OBS_S3_SECRET_KEY`, `OBS_S3_BUCKET`, `OBS_CATALOG_TYPE` and
+    `OBS_CATALOG_DSN`.
+
+Ready-made files: [`examples/standalone/obsd.yaml`](../examples/standalone/obsd.yaml),
+[`examples/split/obsd.yaml`](../examples/split/obsd.yaml) and
+[`deploy/config/`](../deploy/config/).
+
+## Presets
+
+| key | small (laptop/dev) | medium | large |
+|---|---|---|---|
+| `ingest.flush_interval` | 15s | 30s | 60s |
+| `ingest.hot_max_bytes` (per signal, triggers early flush) | 64MB | 512MB | 2GB |
+| `ingest.max_request_bytes` | 4MB | 16MB | 64MB |
+| `storage.catalog.type` | duckdb (single process) | sqlite | postgres (multi-process) |
+| `storage.parquet` row group / zstd level | 64k / 1 | 122k / 3 | 256k / 3 |
+| `storage.target_file_size` | 64MB | 256MB | 512MB |
+| `compaction.interval` | 10m | 5m | 2m |
+| `retention` metrics / logs / traces | 3d / 3d / 3d | 30d / 14d / 7d | 90d / 30d / 14d |
+| `query.duckdb` threads / memory_limit | 2 / 1GB | 8 / 8GB | all / 32GB |
+| `query.max_concurrent` / `timeout` | 4 / 30s | 16 / 60s | 64 / 2m |
+| `limits.per_tenant.max_active_series` | 100k | 2M | 20M |
+| `limits.per_tenant.ingest_rate_bytes` | 5MB/s | 50MB/s | 500MB/s |
+
+**Request size:** `ingest.max_request_bytes` bounds the body as sent.
+A gzip or snappy body may decompress to at most 8 times that; past it the
+request gets 413. A request whose write-ahead log record would exceed
+256 MiB also gets 413 (gRPC `InvalidArgument`), since replay could not read
+it back.
+
+**Query admission:** `query.max_concurrent` and `query.timeout` gate every
+read API (Prometheus, Loki, Jaeger), not only PromQL. Requests queue for a
+slot; a request that waits out the deadline is refused with 503 before it
+reaches the engine, and a client disconnect or the deadline cancels the
+running DuckDB query through the request context. `obsd_query_active` and
+`obsd_query_cancelled_total` on `/metrics` show the state.
+
+Shared defaults live in `presets/base.yaml`:
+- `promql.lookback_delta: 5m`
+- `logql.max_lines: 5000`
+- the OTLP translation strategy (`UnderscoreEscapingWithSuffixes`)
+- the resource attributes promoted to Loki stream labels
+- listen addresses
+
+## Roles
+
+| Role | Serves | Notes |
+|---|---|---|
+| `ingest` | remote write, OTLP, Loki push; flushes to the lake | owns the WAL |
+| `query` | Prometheus, Loki and Jaeger read APIs | A query-only process reads unflushed data when `OBSD_INGESTER_URLS` lists the ingesters. Without it, data appears after a flush. |
+| `compact` | retention, file merging, snapshot expiry, file cleanup | run it once per lake |
+
+Which combination to deploy:
+[architecture and recommended setups](architecture.md#recommended-setups).
+
+## Tenants and limits
+
+- **Tenant header:** `X-Scope-OrgID`, configurable with
+  `auth.tenant_header`.
+  - Without the header, a request uses `auth.default_tenant`.
+  - With `auth.require_tenant: true`, the header is required.
+- **Tenant ids:** must match `[a-zA-Z0-9_.-]{1,150}`.
+- **Limits:** a request over a per-tenant ingest byte-rate or active-series
+  limit gets HTTP 429 with `Retry-After: 1` (or gRPC
+  `ResourceExhausted`). Nothing is dropped silently: retry after the
+  header's delay.
+
+## Operations endpoints
+
+> **Network exposure:** `/internal/v1/hot`, `/api/v1/admin/*`,
+> `/api/v1/status/lake`, and `/metrics` are served on the same HTTP
+> port (`:9090`) as query and ingest APIs without built-in
+> authentication. Restrict them at the network or reverse-proxy layer;
+> see [SECURITY.md](../SECURITY.md).
+
+| Endpoint | What |
+|---|---|
+| `GET /metrics` | self metrics: ingest counters, flushes, hot bytes |
+| `GET /ready` | 200 while ready; 503 before readiness, during shutdown, and once a hot buffer has failed. `/-/ready` always returns 200. |
+| `GET /-/healthy` | 200, or 503 once a hot buffer has failed (an appender or WAL error). A failed buffer refuses writes until restart, so use this endpoint as the liveness probe: the restart replays the WAL. `obsd_hot_buffer_failed` reports the same state. |
+| `GET /api/v1/status/lake` | file, byte and row counts per table, and the hot buffer size |
+| `POST /api/v1/admin/flush`, `POST /api/v1/admin/compact` | force a flush or a compaction |
+
+`obsd -install-extensions DIR` downloads the DuckDB extensions ahead of
+time. The Docker images already contain them.
+
+## Self metrics
+
+`GET /metrics` serves these, in the Prometheus text format.
+`tools/checkdocs.py` keeps this list in sync with the code.
+
+| Metric | Meaning |
+|---|---|
+| `obsd_build_info` | version and preset |
+| `obsd_ingest_requests_total` | ingest requests |
+| `obsd_ingested_samples_total`, `obsd_ingested_series_rows_total`, `obsd_ingested_log_lines_total`, `obsd_ingested_spans_total` | rows accepted per kind |
+| `obsd_rejected_samples_total` | samples rejected (limits, delta temporality, invalid) |
+| `obsd_ingest_write_groups_total`, `obsd_ingest_write_group_requests_total` | coalesced hot-buffer appends and the requests they carried, per signal |
+| `obsd_ingest_appender_flushes_total` | appender flushes that made buffered rows visible, per signal |
+| `obsd_hot_bytes` | bytes buffered in memory, per signal |
+| `obsd_hot_backlog_bytes`, `obsd_hot_backlog_max_bytes` | rotated data waiting for a lake commit, and the limit past which writes get 503 |
+| `obsd_hot_buffer_failed` | 1 once a hot buffer refuses writes until restart |
+| `obsd_flushes_total`, `obsd_flush_errors_total` | lake flushes and failed flushes |
+| `obsd_compactions_total`, `obsd_compaction_errors_total` | lake maintenance runs and failures |
+| `obsd_wal_replayed_rows_total`, `obsd_wal_torn_tail_bytes`, `obsd_wal_unclean_shutdown` | what WAL recovery found at startup, per signal |
+| `obsd_late_marks_pending` | series whose late-write marks wait for Redis (split mode) |
+| `obsd_promql_results_cache_total` | range queries by results-cache outcome |
+| `obsd_query_active`, `obsd_query_cancelled_total` | queries holding a slot, and queries cancelled by the deadline or a disconnect |
+| `obsd_query_hot_only_reads_total` | query relations built from hot data alone |
+| `obsd_duckdb_memory_bytes`, `obsd_duckdb_temporary_storage_bytes` | DuckDB memory and disk spill, per tag |
+| `obsd_go_cpu_seconds_total`, `obsd_go_gc_cpu_seconds_total`, `obsd_go_gc_cycles_total`, `obsd_go_heap_objects_bytes`, `obsd_go_heap_released_bytes`, `obsd_go_memory_mapped_bytes`, `obsd_go_maxprocs`, `obsd_go_cgo_calls_total` | Go runtime: CPU, GC, heap (DuckDB memory excluded), cgo crossings |

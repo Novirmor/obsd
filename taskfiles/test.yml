@@ -1,0 +1,199 @@
+version: '3'
+
+vars:
+  COMPOSE: docker compose -f deploy/compose/docker-compose.yml
+
+tasks:
+  # The levels are disjoint: each suite runs in exactly one of L1-L4, so
+  # CI runs L1, L2 and L3 as parallel jobs and task ci runs each suite once.
+  l1:
+    desc: "Level 1 (pre-commit, CI): static checks — gofumpt, tidy, vet, lint + complexity (gocyclo/gocognit/C901), ruff/ty, doc links, docs vs code, workflows, file size"
+    cmds:
+      - task: ':fmt-check'
+      - task: ':tidy-check'
+      - task: ':vet'
+      - task: ':lint'
+      - task: ':lint-py'
+      - uv run --no-project python tools/checklinks.py
+      - uv run --no-project python tools/checkdocs.py
+      - uv run --no-project python tools/checkgodfiles.py
+      - actionlint
+
+  l2:
+    desc: "Level 2 (pre-push after L1, CI): all in-process tests (Go unit/integration + Python), deadcode, security scanners"
+    cmds:
+      - task: all
+      - task: ':deadcode'
+      - task: ':security'
+
+  l3:
+    desc: "Level 3 (CI): build obsd and run the standalone smoke test against the binary (no Docker)"
+    cmds:
+      - task: smoke
+
+  l4:
+    desc: "Level 4 (dev/Docker): Docker E2E, PromQL compliance, fuzzing, microbenchmarks + short MD/PDF report"
+    vars:
+      NAME: '{{default (now | date "20060102-150405") .NAME}}'
+    cmds:
+      - |
+        dir="bench/l4/{{.NAME}}"
+        mkdir -p "$dir"
+        printf 'suite\tstatus\tduration_s\n' > "$dir/results.tsv"
+        rc=0
+        run_suite() {
+          name="$1"; shift
+          t0=$(date +%s)
+          if "$@"; then status="PASS"; else status="FAIL"; rc=1; fi
+          t1=$(date +%s)
+          printf '%s\t%s\t%s\n' "$name" "$status" "$((t1 - t0))" >> "$dir/results.tsv"
+        }
+        run_suite "test:e2e" task test:e2e
+        run_suite "test:e2e-split" task test:e2e-split
+        run_suite "test:e2e-redis" task test:e2e-redis
+        if [ ! -x bin/prometheus ]; then task test:prometheus; fi
+        run_suite "test:correctness" task test:correctness
+        run_suite "test:fuzz" task test:fuzz
+        t0=$(date +%s)
+        if go test -tags duckdb_arrow -run '^$' -bench . -benchmem -benchtime 100x ./internal/ingest/ ./internal/store/ | tee "$dir/micro.txt"; then
+          mstatus="PASS"
+        else
+          mstatus="FAIL"; rc=1
+        fi
+        t1=$(date +%s)
+        printf 'microbenchmarks\t%s\t%s\n' "$mstatus" "$((t1 - t0))" >> "$dir/results.tsv"
+        uv run --no-project python test/perf/report.py "$dir" --profile short --format all
+        exit "$rc"
+
+  l5:
+    desc: "Level 5 (dedicated VPS): hostprobe, benchmark scoreboard (standalone/split/native, 3 passes, cache on) + full MD/PDF report"
+    vars:
+      NAME: '{{default (now | date "20060102-150405") .NAME}}'
+    cmds:
+      - uv run --no-project python test/perf/modes.py "bench/l5/{{.NAME}}" --passes 3
+      - uv run --no-project python test/perf/hostprobe.py --out "bench/l5/{{.NAME}}/hostprobe.tsv"
+      - uv run --no-project python test/perf/summarize.py "bench/l5/{{.NAME}}" > "bench/l5/{{.NAME}}/summary.tsv"
+      - uv run --no-project python test/perf/report.py "bench/l5/{{.NAME}}" --profile full --format all
+
+  unit:
+    desc: "Unit layer: packages without store/Docker (fast feedback)"
+    cmds:
+      - go test -tags duckdb_arrow ./internal/model/ ./internal/limits/ ./internal/config/ ./internal/envvar/ ./internal/sqlb/ ./internal/api/... ./cmd/obsd/ ./cmd/obsbench/ ./test/taskfile/
+
+  integration:
+    desc: "Integration layer: in-process DuckDB suites (store, engines, server, upstream)"
+    cmds:
+      - go test -tags duckdb_arrow ./internal/ingest/ ./internal/query/... ./internal/server/ ./internal/store/ ./test/upstream/ ./test/sqlgolden/
+
+  py:
+    desc: "Python unit tests (test/perf/test_*.py, tools/test_*.py)"
+    cmds:
+      - uv run --no-project python -m unittest discover -s test/perf -p 'test_*.py'
+      - uv run --no-project python -m unittest discover -s tools -p 'test_*.py'
+
+  all:
+    desc: Run all in-process tests (Go unit, Go integration, Python)
+    cmds:
+      - task: unit
+      - task: integration
+      - task: py
+
+  smoke:
+    desc: "Build obsd and run examples/smoke.sh against a temporary standalone instance (no Docker)"
+    deps: [':build']
+    cmds:
+      - bash test/smoke-local.sh
+
+  fuzz:
+    desc: "Fuzz each target for FUZZTIME (default 30s): ingest decoders, query -> SQL, config and env (part of L4)"
+    vars:
+      FUZZTIME: '{{default "30s" .FUZZTIME}}'
+    cmds:
+      - |
+        rc=0
+        for t in \
+          internal/ingest:FuzzRemoteWrite internal/ingest:FuzzLokiPushProto internal/ingest:FuzzLokiPushJSON internal/ingest:FuzzOTLP \
+          internal/query/promql:FuzzPromQLLabelValue internal/query/promql:FuzzPromQLQuery internal/query/logql:FuzzLogQLText \
+          internal/config:FuzzParseByteSize internal/config:FuzzLoad internal/envvar:FuzzReaders; do
+          pkg=${t%%:*}; name=${t#*:}
+          echo "== $name ($pkg, {{.FUZZTIME}})"
+          go test -tags duckdb_arrow -run '^$' -fuzz "^${name}\$" -fuzztime {{.FUZZTIME}} "./$pkg/" || rc=1
+        done
+        exit $rc
+
+  perf-smoke:
+    desc: "Compile and run hot-path Go benchmarks (smoke check, not for measurements)"
+    cmds:
+      - go test -tags duckdb_arrow -run '^$' -bench . -benchtime 100x ./internal/ingest/ ./internal/store/
+
+  e2e:
+    desc: Black-box e2e tests against a containerized obsd (builds the image; needs Docker)
+    env:
+      RUSTFS_PORT: "19000"
+      RUSTFS_CONSOLE_PORT: "19001"
+      OBSD_HTTP_PORT: "19092"
+      OBSD_GRPC_PORT: "14319"
+      OBSD_OTLP_HTTP_PORT: "14320"
+      OBS_E2E_ADDR: http://localhost:19092
+      OBS_E2E_OTLP_GRPC: localhost:14319
+    cmds:
+      - defer: { task: e2e-down }
+      - task: ':dev:image'
+      - "{{.COMPOSE}} -p obs-e2e up -d --wait rustfs obsd"
+      - go test -count=1 -v -timeout 10m ./test/e2e
+
+  e2e-split:
+    desc: E2e for the split-role topology (ingest/query/compact over Postgres, S3 and Valkey (Redis-compatible))
+    env:
+      RUSTFS_PORT: "19002"
+      RUSTFS_CONSOLE_PORT: "19003"
+      OBSD_INGEST_HTTP_PORT: "19093"
+      OBSD_INGEST_GRPC_PORT: "14321"
+      OBSD_INGEST_OTLP_HTTP_PORT: "14322"
+      OBSD_QUERY_HTTP_PORT: "19094"
+      OBS_E2E_ADDR: http://localhost:19093
+      OBS_E2E_QUERY_ADDR: http://localhost:19094
+      OBS_E2E_HOT_READS: "1"
+      OBS_E2E_REDIS_CACHE: "1"
+    cmds:
+      - defer: { task: e2e-down }
+      - task: ':dev:image'
+      - "{{.COMPOSE}} --profile large -p obs-e2e-large up -d --wait rustfs postgres obsd-ingest obsd-query obsd-compact"
+      - go test -count=1 -v -timeout 10m -run TestSplitRoles ./test/e2e
+
+  e2e-redis:
+    desc: Build the image and test split hot reads and cache invalidation (ingester + querier + Valkey (Redis-compatible))
+    cmds:
+      - uv run --no-project python test/e2e/split_redis.py
+
+  e2e-down:
+    desc: Tear down the e2e compose projects and their volumes
+    cmds:
+      - "{{.COMPOSE}} -p obs-e2e down -v --remove-orphans || true"
+      - "{{.COMPOSE}} --profile large -p obs-e2e-large down -v --remove-orphans || true"
+
+  prometheus:
+    desc: Fetch the Prometheus reference binary into bin/prometheus
+    cmds:
+      - docker rm -f obsd-prom-ref || true
+      - mkdir -p bin
+      - docker create --name obsd-prom-ref prom/prometheus:v3.7.0
+      - docker cp obsd-prom-ref:/bin/prometheus bin/prometheus
+      - docker rm obsd-prom-ref
+
+  compliance:
+    desc: Full official PromQL suite against obsd and a real Prometheus (with native histograms)
+    dir: test/compliance
+    env:
+      OBS_COMPLIANCE_NATIVE_HISTOGRAMS: "1"
+    preconditions:
+      - sh: test -x "{{.ROOT_DIR}}/bin/prometheus"
+        msg: "bin/prometheus is missing; run `task test:prometheus` first"
+    cmds:
+      - PROMETHEUS_BINARY="{{.ROOT_DIR}}/bin/prometheus" go test -tags duckdb_arrow -count=1 -v -timeout 20m . {{.CLI_ARGS}}
+
+  correctness:
+    desc: Run upstream Jaeger, OTLP and Loki cases and the full PromQL compliance suite
+    cmds:
+      - go test -tags duckdb_arrow -count=1 -v ./test/upstream
+      - task: compliance

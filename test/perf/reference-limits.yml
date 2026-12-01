@@ -1,0 +1,6 @@
+# Same per-process CPU and RAM ceiling as an obsd process.
+x-limits: &limits {cpus: 2, mem_limit: 512m, memswap_limit: 512m}
+services:
+  prometheus-bench: *limits
+  loki: *limits
+  jaeger: *limits

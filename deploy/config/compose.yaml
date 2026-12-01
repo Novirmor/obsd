@@ -1,0 +1,12 @@
+# Single obsd process (all roles) inside docker compose.
+preset: small
+s3:
+  endpoint: rustfs:9000
+  bucket: obs
+  access_key: obsadmin
+  secret_key: obsadmin123
+storage:
+  catalog: {type: duckdb, dsn: /data/catalog.ducklake}
+  extension_dir: /opt/duckdb_extensions
+ingest:
+  flush_interval: 15s

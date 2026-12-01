@@ -1,0 +1,40 @@
+version: '3'
+
+tasks:
+  create:
+    desc: Create the DO bench droplet and drive it to first-session state (docs/vps-benchmark-host.md)
+    cmds:
+      - bash deploy/vps/provision.sh
+
+  destroy:
+    desc: Delete the bench droplet(s) by tag (billing stops)
+    cmds:
+      - bash deploy/vps/destroy.sh
+
+  sync:
+    desc: Mirror the working tree to $OBS_VPS_HOST:~/obsd, deleting remote files not present locally
+    cmds:
+      - test -n "${OBS_VPS_HOST:?set OBS_VPS_HOST=user@host}"
+      - rsync -az --delete --exclude .git --exclude /bin --exclude bench --exclude data --exclude .task --exclude __pycache__ -e "ssh ${OBS_SSH_CONF:+-F $OBS_SSH_CONF}" ./ "${OBS_VPS_HOST}:obsd/"
+      - ssh ${OBS_SSH_CONF:+-F $OBS_SSH_CONF} "${OBS_VPS_HOST}" "printf '%s\n' \"$(git describe --always --dirty 2>/dev/null || echo dev)\" > obsd/.version"
+
+  run:
+    desc: Run a task on the bench host (task vps:run -- perf:baseline; OBS_SSH_CONF for the per-droplet key)
+    cmds:
+      - test -n "${OBS_VPS_HOST:?set OBS_VPS_HOST=user@host}"
+      - ssh ${OBS_SSH_CONF:+-F $OBS_SSH_CONF} -o ServerAliveInterval=30 "${OBS_VPS_HOST}" 'cd obsd && PATH="$HOME/.local/bin:$PATH" mise exec -- task {{.CLI_ARGS}}'
+
+  l5:
+    desc: "One-shot L5 on a disposable VPS: create -> test:l5 -> rsync bench/l5/<ts>/ -> destroy (always)"
+    vars:
+      NAME: '{{default (now | date "20060102-150405") .NAME}}'
+    cmds:
+      - |
+        set -euo pipefail
+        task vps:create
+        trap 'task vps:destroy' EXIT
+        . .vps/env.sh
+        ssh -F "$OBS_SSH_CONF" -o ServerAliveInterval=30 "$OBS_VPS_HOST" \
+          "cd obsd && PATH=\"\$HOME/.local/bin:\$PATH\" mise exec -- task test:l5 NAME={{.NAME}}"
+        mkdir -p "bench/l5/{{.NAME}}"
+        rsync -az -e "ssh -F $OBS_SSH_CONF" "${OBS_VPS_HOST}:obsd/bench/l5/{{.NAME}}/" "bench/l5/{{.NAME}}/"

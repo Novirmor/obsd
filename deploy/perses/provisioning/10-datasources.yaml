@@ -1,0 +1,65 @@
+# Datasources for the compare/showdown stack: one Prometheus and one Loki
+# per contender. All go through Perses' HTTP proxy (server-side), so the
+# browser never needs host ports or CORS.
+# Traces are not covered here: Perses speaks Tempo, not Jaeger — the og
+# traces live in Jaeger's own UI (http://localhost:28686) and in Grafana.
+kind: Datasource
+metadata:
+  name: go-metrics
+  project: default
+spec:
+  default: true
+  display:
+    name: go obsd (Prometheus API)
+  plugin:
+    kind: PrometheusDatasource
+    spec:
+      proxy:
+        kind: HTTPProxy
+        spec:
+          url: http://obsd-go:9090
+---
+kind: Datasource
+metadata:
+  name: go-logs
+  project: default
+spec:
+  display:
+    name: go obsd (Loki API)
+  plugin:
+    kind: LokiDatasource
+    spec:
+      proxy:
+        kind: HTTPProxy
+        spec:
+          url: http://obsd-go:9090
+---
+kind: Datasource
+metadata:
+  name: og-metrics
+  project: default
+spec:
+  display:
+    name: og prometheus
+  plugin:
+    kind: PrometheusDatasource
+    spec:
+      proxy:
+        kind: HTTPProxy
+        spec:
+          url: http://prometheus:9090
+---
+kind: Datasource
+metadata:
+  name: og-logs
+  project: default
+spec:
+  display:
+    name: og loki
+  plugin:
+    kind: LokiDatasource
+    spec:
+      proxy:
+        kind: HTTPProxy
+        spec:
+          url: http://loki:3100

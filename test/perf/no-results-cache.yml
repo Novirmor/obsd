@@ -1,0 +1,9 @@
+# Disable the in-process PromQL results cache for engine comparisons.
+# modes.py --no-results-cache adds this file after the modes compose file.
+services:
+  standalone:
+    environment: {OBSD_RESULTS_CACHE_BYTES: "0"}
+  ingester:
+    environment: {OBSD_RESULTS_CACHE_BYTES: "0"}
+  querier:
+    environment: {OBSD_RESULTS_CACHE_BYTES: "0"}
