@@ -91,11 +91,11 @@ PromQL and LogQL are compiled to DuckDB SQL; see
 
 ![Standalone vs Split deployment](assets/standalone-vs-split.png)
 
-| Shape | Processes | Shared state | Freshness |
+| Shape | Processes & scaling | Shared state | Freshness |
 |---|---|---|---|
-| **Standalone** | one obsd with all roles: `ingest`, `query`, `compact` | none: catalog, Parquet and WAL on one disk | Unflushed data is visible to queries immediately. |
-| **Split** | an ingester (`ingest,compact`) and one or more queriers (`query`) | Postgres catalog, S3-compatible bucket, Valkey (Redis-compatible) | Unflushed data is visible when the querier has `OBSD_INGESTER_URLS`; otherwise after a flush. |
-| **Split, three roles** | `ingest`, `query` and `compact` in separate processes | as above | as above |
+| **Standalone** | one `obsd` with all roles (`ingest`, `query`, `compact`); vertical scaling only | none: catalog, Parquet and WAL on one disk | Unflushed data is visible to queries immediately. |
+| **Split** | one `ingester` (`ingest,compact`, single writer) and `1..N` stateless `querier` replicas (`query`, scales horizontally) | Postgres catalog, S3-compatible bucket, Valkey (Redis-compatible) | Unflushed data is visible when the querier has `OBSD_INGESTER_URLS`; otherwise after a flush. |
+| **Split, three roles** | `ingest` (single writer), `query` (`1..N` replicas) and `compact` in separate processes | as above | as above |
 
 ```mermaid
 flowchart TB
@@ -187,11 +187,14 @@ persistent disk is enough.
 
 **Start:** [`examples/standalone`](../examples/standalone/).
 
-### 2. Split: separate scaling of writes and reads
+### 2. Split: horizontal query scaling and S3 storage
 
-Use it when readers and writers must not share CPU and memory, when you
-want more than one querier, or when the data must live in object storage.
+Use it when read queries must scale horizontally (`1..N` stateless `querier`
+nodes behind a load balancer), when readers and writers must not share CPU and
+memory, or when data must live in object storage.
 
+- **Scaling model:** `query` nodes scale horizontally; `ingest` is currently a
+  **single writer** (no ingester HA yet — planned on the [roadmap](roadmap.md)).
 - **Required settings:** without them a split deployment is slower to show
   data, or less safe.
   - **`OBSD_INGESTER_URLS` on every querier.** Without it, data shows up
@@ -203,26 +206,24 @@ want more than one querier, or when the data must live in object storage.
   - **A Postgres catalog**, shared by all processes. A DuckDB-file or
     SQLite catalog serves only one process.
 - **Costs:**
-  - Four more services to run: Postgres, S3 storage, Redis, and a second
-    obsd process.
-  - About 3× the idle memory of standalone.
-  - Freshness of 40–50 ms.
+  - Four more services to run: Postgres, S3 storage, Valkey (Redis-compatible),
+    and a second `obsd` process (`692 MiB` peak working set vs `335 MiB`
+    standalone).
+  - Freshness of `46 ms` (vs `22 ms` standalone).
 - **Gains over standalone:**
-  - faster metrics ingest (300k against 263k/s)
-  - steadier dashboards during ingest (129 against 152 ms)
-- **Regression, fixed:** a native-histogram round briefly raised the
-  dashboard p95 during ingest; a follow-up fix more than repaid it
-  (327 → 249 ms, November 2026 A/B).
+  - Horizontal read scaling (`1..N` queriers) and S3 object storage.
+  - Slightly higher large-corpus metrics (`320k` vs `301k/s`) and logs
+    (`136k` vs `130k/s`) ingest throughput with dedicated ingester CPU.
 
 **Start:** [`examples/split`](../examples/split/).
 
 ### 3. When to keep Prometheus, Loki and Jaeger
 
 - **Sustained ingest is the bottleneck.** At the large corpus the native
-  stack is 1.6–1.8× faster on metrics, 1.7× on logs and 2.9–3.6× on
+  stack is `1.5–1.6×` faster on metrics, `1.4–1.5×` on logs and `2.5–2.6×` on
   spans.
-- **Freshness under 10 ms matters.** Native shows a write in about 9 ms;
-  obsd takes 20–40 ms.
+- **Freshness under 10 ms matters.** Native shows a write in `10 ms`;
+  obsd takes `22–46 ms`.
 - **You rely on alerting or recording rules,** or on LogQL features outside
   obsd's [supported subset](query-languages.md#logql-subset).
 
