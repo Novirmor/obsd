@@ -93,7 +93,7 @@ PromQL and LogQL are compiled to DuckDB SQL; see
 
 | Shape | Processes & scaling | Shared state | Freshness |
 |---|---|---|---|
-| **Standalone** | one `obsd` with all roles (`ingest`, `query`, `compact`); vertical scaling only | none: catalog, Parquet and WAL on one disk | Unflushed data is visible to queries immediately. |
+| **Standalone** | one `obsd` with all roles (`ingest`, `query`, `compact`); vertical scaling only | none: local DuckDB/SQLite catalog and WAL; Parquet on local disk or S3 | Unflushed data is visible to queries immediately. |
 | **Split** | one `ingester` (`ingest,compact`, single writer) and `1..N` stateless `querier` replicas (`query`, scales horizontally) | Postgres catalog, S3-compatible bucket, Valkey (Redis-compatible) | Unflushed data is visible when the querier has `OBSD_INGESTER_URLS`; otherwise after a flush. |
 | **Split, three roles** | `ingest` (single writer), `query` (`1..N` replicas) and `compact` in separate processes | as above | as above |
 
@@ -101,26 +101,28 @@ PromQL and LogQL are compiled to DuckDB SQL; see
 flowchart TB
   subgraph Standalone["Standalone (single process)"]
     S_OBS["obsd (ingest + query + compact)"]
-    S_DISK["Local disk: DuckDB catalog + Parquet + WAL"]
+    S_DISK["Local disk: DuckDB / SQLite catalog + WAL"]
+    S_PARQ["Parquet files (local disk or S3)"]
     S_OBS <--> S_DISK
+    S_OBS <--> S_PARQ
   end
 
-  subgraph Split["Split (separate write and read scaling)"]
-    ING["Ingester (ingest, compact)"]
-    QRY["Querier (query)"]
-    WAL["Persistent WAL volume"]
+  subgraph Split["Split (single writer · scaled reads)"]
+    ING["Ingester (1 single writer: ingest, compact)"]
+    QRY["Querier (1..N stateless replicas: query)"]
+    WAL["WAL volume (persistent disk)"]
     PG["Postgres (DuckLake catalog)"]
-    S3["S3 / RustFS (Parquet)"]
+    S3["S3 / RustFS (Parquet files)"]
     VK["Valkey (results cache + late marks)"]
 
     ING --> WAL
-    ING <--> PG
-    ING --> S3
-    ING -- "late-write marks" --> VK
-    QRY <--> PG
-    QRY --> S3
+    ING -- "commit" --> PG
+    ING -- "flush" --> S3
+    ING -. "late marks" .-> VK
+    PG -- "snapshot" --> QRY
+    S3 -- "read" --> QRY
     QRY <--> VK
-    QRY -- "POST /internal/v1/hot (Arrow IPC)" --> ING
+    ING -- "Arrow IPC hot reads (/internal/v1/hot)" --> QRY
   end
 ```
 

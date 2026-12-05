@@ -27,8 +27,8 @@ written in Go.
   - the Loki HTTP API (a LogQL subset)
   - the Jaeger query API
 - **Storage:** Parquet files tracked by a [DuckLake](https://ducklake.select)
-  catalog, on a local disk (standalone) or in S3-compatible storage
-  (split).
+  catalog — local DuckDB/SQLite catalog with local disk or S3 Parquet
+  (standalone), or shared Postgres catalog with S3 Parquet (split).
 - **Query engine:** DuckDB embedded in-process. PromQL and LogQL are
   compiled to SQL.
 
@@ -39,7 +39,7 @@ written in Go.
 
 ```mermaid
 flowchart LR
-  subgraph Collectors["Collectors & SDKs"]
+  subgraph Collectors["Write protocols"]
     RW["Prometheus remote_write 1.0"]
     OTLP["OTLP gRPC :4317 / HTTP :4318"]
     LOKI["Loki push"]
@@ -47,17 +47,18 @@ flowchart LR
 
   subgraph Ingest["Ingest path"]
     NORM["Normalize & tenant limits"]
-    WAL["Local WAL"]
+    WAL["WAL (durable ACKs)"]
     HOT["In-memory DuckDB hot buffer"]
   end
 
-  subgraph Lake["Lake & Cache"]
+  subgraph Lake["DuckLake storage"]
     CAT["DuckLake catalog (DuckDB / SQLite / Postgres)"]
     PARQ["Parquet files (local disk or S3)"]
-    VALKEY["Valkey results cache + late marks (split)"]
   end
 
-  subgraph Query["Query path (DuckDB: lake ∪ hot)"]
+  VALKEY["Valkey (split only: results cache + late marks)"]
+
+  subgraph Query["Query engine (DuckDB: lake ∪ hot)"]
     PROM["Prometheus HTTP API (PromQL → SQL)"]
     LOG["Loki HTTP API (LogQL → SQL)"]
     JAE["Jaeger HTTP API (Span SQL)"]
@@ -66,12 +67,11 @@ flowchart LR
   RW & OTLP & LOKI --> NORM
   NORM --> WAL
   NORM --> HOT
-  HOT -- "1-tx flush" --> CAT
-  HOT -- "Parquet" --> PARQ
-  CAT -. "pinned snapshot" .-> Query
-  PARQ --> Query
-  HOT -- "unflushed gens" --> Query
-  VALKEY -. "cache & invalidation" .-> Query
+  HOT -- "1-tx flush" --> CAT & PARQ
+  HOT -. "late marks" .-> VALKEY
+  CAT & PARQ -- "pinned snapshot + Parquet" --> Query
+  HOT -- "unflushed gens (local / Arrow IPC)" --> Query
+  VALKEY <-. "query cache" .-> Query
   PROM & LOG & JAE --> GRAF["Grafana"]
 ```
 
