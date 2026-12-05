@@ -20,6 +20,9 @@ the status, how to choose a setup and the limitations.
 ## Developing obsd
 
 - [Roadmap](roadmap.md): direction, priorities and the planned stages.
+- [Split multi-ingester and HA plan](split-ha-plan.md): Valkey shared WAL,
+  exact-once orphan takeover, consistent-hash peer forwarding and querier
+  wait-and-retry design.
 - [Architectural notes](architecture-notes.md): the load-bearing bets
   (DuckLake, the shared engine, the two query engines), the open
   questions to decide consciously, and what to protect as contracts.
