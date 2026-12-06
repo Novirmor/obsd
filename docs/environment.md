@@ -43,6 +43,8 @@ prefixes. These are existing interfaces, not interchangeable aliases.
 | `OBSD_NODE_ID` | random 16-hex (or local WAL `node` file) | Optional explicit node identifier used in cluster leases and logs. |
 | `OBSD_LEASE_HEARTBEAT` | `500ms` | Ingester only: interval between cluster lease renewals in Valkey (`>= 100ms`, whole milliseconds). |
 | `OBSD_LEASE_TTL` | `2s` | Cluster lease expiration window without a heartbeat before an ingester is classified as orphaned (`>= 300ms` and `>= 3 * OBSD_LEASE_HEARTBEAT`, whole milliseconds). |
+| `OBSD_PEER_FORWARD` | `on` | Ingester only: `on` or `off`. When `on` and Valkey discovery is active, ingesters shard writes across healthy peers by consistent hash with automatic local fallback. |
+| `OBSD_PEER_FORWARD_TIMEOUT` | `750ms` | Ingester only: per-request HTTP timeout for `/internal/v1/ingest/*` peer forwarding before falling back to local ingest (`>= 1ms`, whole milliseconds). |
 | `OBSD_HOT_GRACE` | `5s` | Ingester only: how long flushed generations stay readable for queriers that pinned an older lake version. A querier older than that gets a 409 and retries on a newer snapshot. |
 | `OBSD_HOT_READ_TIMEOUT` | `2s` | Querier only: per-ingester HTTP timeout for `POST /internal/v1/hot` when reading unflushed hot data in parallel (`>= 1ms`, whole milliseconds). |
 | `OBSD_HOT_READ_WAIT` | `3s` | Querier only: total budget to wait and retry (exponential backoff) when an ingester is unreachable or `orphaned` while another ingester takes over its Valkey WAL (`0` disables wait-and-retry, whole milliseconds). |
@@ -77,17 +79,20 @@ Every `OBSD_*` server variable is read at start-up, for every role, by
 the process with one message form: `OBSD_NAME="value": want …`.
 
 - `OBSD_APPEND_LAG`, `OBSD_HOT_GRACE`, `OBSD_HOT_READ_TIMEOUT`,
-  `OBSD_HOT_READ_WAIT`, `OBSD_LEASE_HEARTBEAT`, `OBSD_LEASE_TTL` and
-  `OBSD_RESULTS_CACHE_LATE` take Go durations in whole milliseconds
-  (`OBSD_HOT_READ_TIMEOUT` and `OBSD_RESULTS_CACHE_LATE` at least `1ms`,
-  `OBSD_LEASE_HEARTBEAT` at least `100ms`, `OBSD_LEASE_TTL >= 3 * OBSD_LEASE_HEARTBEAT`).
+  `OBSD_HOT_READ_WAIT`, `OBSD_LEASE_HEARTBEAT`, `OBSD_LEASE_TTL`,
+  `OBSD_PEER_FORWARD_TIMEOUT` and `OBSD_RESULTS_CACHE_LATE` take Go
+  durations in whole milliseconds (`OBSD_HOT_READ_TIMEOUT`,
+  `OBSD_PEER_FORWARD_TIMEOUT` and `OBSD_RESULTS_CACHE_LATE` at least `1ms`,
+  `OBSD_LEASE_HEARTBEAT` at least `100ms`,
+  `OBSD_LEASE_TTL >= 3 * OBSD_LEASE_HEARTBEAT`).
   The accepted forms are in `test/fixtures/runtime-duration.txt` and
   `test/fixtures/cache-options.txt`.
 - Byte sizes (`OBSD_*_HOT_MAX_BYTES`, `OBSD_HOT_BACKLOG_MAX_BYTES`) take a
   count or a unit, as in the config file (`64MB`).
   `OBSD_RESULTS_CACHE_BYTES` takes a plain count.
 - Choices (`OBSD_WAL_BACKEND`, `OBSD_WAL_SYNC`, `OBSD_OTLP_EXP_HISTOGRAMS`,
-  `OBSD_DUCKSTREAM`, `OBSD_HOT_READ_STRICT`) accept only their listed values.
+  `OBSD_DUCKSTREAM`, `OBSD_HOT_READ_STRICT`, `OBSD_PEER_FORWARD`) accept
+  only their listed values.
 - **Set the same `OBSD_RESULTS_CACHE_LATE` on every ingester and
   querier.** Validation cannot detect differences across processes, and
   mismatched values can make shared cached results stale.

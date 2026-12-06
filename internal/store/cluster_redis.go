@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -27,6 +28,12 @@ const (
 	clusterStateDraining = "draining"
 	clusterStateOrphaned = "orphaned"
 )
+
+// Peer describes one active ingester peer discovered in Valkey.
+type Peer struct {
+	NodeID string
+	URL    string
+}
 
 // IngesterEntry is one ingester's cluster registration stored in obsd:ingesters.
 type IngesterEntry struct {
@@ -116,18 +123,20 @@ type redisCluster struct {
 	leaseTTL  time.Duration
 	log       *slog.Logger
 
-	mu     sync.Mutex
-	state  string
-	epoch  int64
-	fenced bool
-	stop   chan struct{}
-	done   chan struct{}
+	mu       sync.Mutex
+	state    string
+	epoch    int64
+	fenced   bool
+	draining atomic.Bool
+	stop     chan struct{}
+	done     chan struct{}
 
-	discMu    sync.Mutex
-	discAt    time.Time
-	discURLs  []string
-	discOrph  bool
-	discValid bool
+	discMu     sync.Mutex
+	discAt     time.Time
+	discURLs   []string
+	discActive []Peer
+	discOrph   bool
+	discValid  bool
 }
 
 func newRedisCluster(c redis.UniversalClient, nodeID, advertiseURL string, heartbeat, leaseTTL time.Duration, log *slog.Logger) *redisCluster {
@@ -189,6 +198,7 @@ func (rc *redisCluster) startHeartbeat(ctx context.Context) error {
 }
 
 func (rc *redisCluster) setDraining(ctx context.Context) {
+	rc.draining.Store(true)
 	rc.mu.Lock()
 	rc.state = clusterStateDraining
 	hasLoop := rc.stop != nil
@@ -196,6 +206,10 @@ func (rc *redisCluster) setDraining(ctx context.Context) {
 	if hasLoop {
 		_ = rc.beatOnce(ctx)
 	}
+}
+
+func (rc *redisCluster) isDraining() bool {
+	return rc.draining.Load()
 }
 
 func (rc *redisCluster) stopHeartbeat(ctx context.Context, deregister bool) {
@@ -278,6 +292,7 @@ func (rc *redisCluster) discover(ctx context.Context) (urls []string, hasOrphane
 	}
 	ttlMs := rc.leaseTTL.Milliseconds()
 	urls = make([]string, 0, len(entries))
+	active := make([]Peer, 0, len(entries))
 	for _, e := range entries {
 		if nowMs-e.BeatMs > ttlMs {
 			hasOrphaned = true
@@ -285,15 +300,29 @@ func (rc *redisCluster) discover(ctx context.Context) (urls []string, hasOrphane
 		}
 		if e.URL != "" {
 			urls = append(urls, e.URL)
+			if e.State == clusterStateActive {
+				active = append(active, Peer{NodeID: e.NodeID, URL: e.URL})
+			}
 		}
 	}
 	rc.discMu.Lock()
 	rc.discAt = time.Now()
 	rc.discURLs = append([]string(nil), urls...)
+	rc.discActive = append([]Peer(nil), active...)
 	rc.discOrph = hasOrphaned
 	rc.discValid = true
 	rc.discMu.Unlock()
 	return urls, hasOrphaned, nil
+}
+
+func (rc *redisCluster) activePeers(ctx context.Context) ([]Peer, error) {
+	if _, _, err := rc.discover(ctx); err != nil {
+		return nil, err
+	}
+	rc.discMu.Lock()
+	peers := append([]Peer(nil), rc.discActive...)
+	rc.discMu.Unlock()
+	return peers, nil
 }
 
 func (rc *redisCluster) claimOrphan(ctx context.Context, hold time.Duration) (deadNode string, epoch int64, ok bool, err error) {
@@ -335,6 +364,28 @@ func (s *Store) EnableRedisCluster(ctx context.Context, c redis.UniversalClient)
 func (s *Store) BeginDrain(ctx context.Context) {
 	if s.cluster != nil {
 		s.cluster.setDraining(ctx)
+	}
+}
+
+// IsDraining reports whether this ingester has started draining for shutdown.
+func (s *Store) IsDraining() bool {
+	return s.cluster != nil && s.cluster.isDraining()
+}
+
+// ActivePeers returns this node's ID and the active ingester peers from Valkey.
+func (s *Store) ActivePeers(ctx context.Context) (selfID string, peers []Peer, err error) {
+	if s.cluster == nil {
+		return s.leaseNodeID, nil, nil
+	}
+	peers, err = s.cluster.activePeers(ctx)
+	return s.leaseNodeID, peers, err
+}
+
+// InvalidateCluster clears the short Valkey discovery cache so the next peer
+// lookup refreshes immediately.
+func (s *Store) InvalidateCluster() {
+	if s.cluster != nil {
+		s.cluster.invalidate()
 	}
 }
 

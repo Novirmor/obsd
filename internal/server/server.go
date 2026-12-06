@@ -81,6 +81,10 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	if _, err := envvar.Enum("OBSD_DUCKSTREAM", "on", "on", "off"); err != nil {
 		return nil, err
 	}
+	peerFwdOn, peerFwdTimeout, err := ingest.PeerForwardFromEnv()
+	if err != nil {
+		return nil, err
+	}
 	st, err := store.Open(ctx, cfg, log)
 	if err != nil {
 		return nil, err
@@ -92,6 +96,9 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	}
 	s.querySlots = make(chan struct{}, qn)
 	s.Ingest = ingest.NewService(cfg, st, log)
+	if cfg.HasRole("ingest") && peerFwdOn {
+		s.Ingest.Router = ingest.NewRouter(st, peerFwdTimeout, log)
+	}
 	s.PromQL = promql.NewEngine(st, promql.Options{
 		Lookback: cfg.PromQL.LookbackDelta, Timeout: cfg.Query.Timeout,
 		MaxPoints: cfg.Query.MaxPoints, MaxSamples: cfg.Query.MaxSamples,
@@ -124,6 +131,9 @@ func (s *Server) Handler() http.Handler {
 		// Split mode: queriers read the not yet flushed rows from here. It is
 		// an internal endpoint; keep it off networks clients can reach.
 		mux.HandleFunc("POST /internal/v1/hot", s.serveHot)
+		mux.HandleFunc("POST /internal/v1/ingest/metrics", s.servePeerMetrics)
+		mux.HandleFunc("POST /internal/v1/ingest/logs", s.servePeerLogs)
+		mux.HandleFunc("POST /internal/v1/ingest/traces", s.servePeerTraces)
 	}
 	if s.cfg.HasRole("query") {
 		qwrap := s.queryGate(wrap)
@@ -272,6 +282,14 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	hotRetries, hotPartial := s.Store.HotReadStats()
 	p.counter("obsd_hot_read_retries_total", "Remote hot-read retries triggered while waiting for orphan WAL takeover.", hotRetries)
 	p.counter("obsd_hot_read_partial_total", "Remote hot reads that fell back to partial results after timeout.", hotPartial)
+	if s.Ingest != nil && s.Ingest.Router != nil {
+		p.header("obsd_peer_forward_requests_total", "Consistent-hash peer-forward requests by signal and outcome.", "counter")
+		for sig, outcomes := range s.Ingest.Router.Stats() {
+			for res, v := range outcomes {
+				fmt.Fprintf(&p.b, "obsd_peer_forward_requests_total{signal=%q,result=%q} %d\n", sig, res, v)
+			}
+		}
+	}
 	writeRuntimeMetrics(&p.b)
 	s.writeDuckDBMemory(r.Context(), &p.b)
 	p.header("obsd_build_info", "Build information.", "gauge")

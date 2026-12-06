@@ -26,6 +26,7 @@ type Service struct {
 	LConv   *LogsConverter
 	Limits  *limits.Limiter
 	Stats   *Stats
+	Router  *Router
 	Log     *slog.Logger
 	MaxBody int64
 }
@@ -105,10 +106,37 @@ func limited(err error) error { return fmt.Errorf("%w: %v", ErrLimited, err) }
 // WriteSeries handles already-decoded Prometheus series.
 func (s *Service) WriteSeries(tenant string, series []Series, meta []Metadata, size int) (Result, error) {
 	s.Stats.Requests.Add(1)
+	return s.writeSeries(context.Background(), tenant, series, meta, size, true)
+}
+
+// WriteSeriesLocal writes already-decoded series directly to this node's store
+// without forwarding (used by internal peer-ingest endpoints).
+func (s *Service) WriteSeriesLocal(tenant string, series []Series, meta []Metadata, size int) (Result, error) {
+	return s.writeSeries(context.Background(), tenant, series, meta, size, false)
+}
+
+func (s *Service) writeSeries(ctx context.Context, tenant string, series []Series, meta []Metadata, size int, allowForward bool) (Result, error) {
 	if err := s.Limits.AllowBytes(tenant, size); err != nil {
 		return Result{}, limited(err)
 	}
+	var remoteRes Result
+	if allowForward && s.Router != nil {
+		var err error
+		series, meta, remoteRes, err = s.Router.RouteMetrics(ctx, tenant, series, meta)
+		if err != nil {
+			return Result{}, err
+		}
+		if len(series) == 0 {
+			return remoteRes, nil
+		}
+	}
 	res, err := s.Metrics.Write(tenant, series, meta)
+	res.Samples += remoteRes.Samples
+	res.Histograms += remoteRes.Histograms
+	res.Rejected += remoteRes.Rejected
+	if res.Reason == "" {
+		res.Reason = remoteRes.Reason
+	}
 	if errors.Is(err, ErrSeriesLimit) {
 		return res, limited(err)
 	}
@@ -122,20 +150,69 @@ func (s *Service) OTLPMetrics(ctx context.Context, tenant string, md pmetric.Met
 	return st.Dropped + res.Rejected, err
 }
 
+// WriteLogs routes a converted log batch across active peers and appends the local remainder.
+func (s *Service) WriteLogs(ctx context.Context, b *store.Batch, n int) error {
+	if n == 0 || b == nil {
+		return nil
+	}
+	if s.Router != nil {
+		local, err := s.Router.RouteLogs(ctx, b)
+		if err != nil {
+			return err
+		}
+		b = local
+		n = len(b.Rows[store.Logs])
+	}
+	return s.WriteLogsLocal(b, n)
+}
+
+// WriteLogsLocal appends a converted log batch directly to this node's store.
+func (s *Service) WriteLogsLocal(b *store.Batch, n int) error {
+	if n == 0 || b == nil || len(b.Rows[store.Logs]) == 0 {
+		return nil
+	}
+	if err := s.Store.Append(store.SignalLogs, b); err != nil {
+		return err
+	}
+	s.Stats.LogLines.Add(int64(n))
+	return nil
+}
+
 func (s *Service) OTLPLogs(ctx context.Context, tenant string, ld plog.Logs, size int) (int, error) {
 	s.Stats.Requests.Add(1)
 	if err := s.Limits.AllowBytes(tenant, size); err != nil {
 		return 0, limited(err)
 	}
 	b, n := s.LConv.ConvertOTLP(tenant, ld)
-	if n == 0 {
-		return 0, nil
+	return 0, s.WriteLogs(ctx, b, n)
+}
+
+// WriteTraces routes a converted trace batch across active peers and appends the local remainder.
+func (s *Service) WriteTraces(ctx context.Context, b *store.Batch, n int) error {
+	if n == 0 || b == nil {
+		return nil
 	}
-	if err := s.Store.Append(store.SignalLogs, b); err != nil {
-		return 0, err
+	if s.Router != nil {
+		local, err := s.Router.RouteTraces(ctx, b)
+		if err != nil {
+			return err
+		}
+		b = local
+		n = len(b.Rows[store.Spans])
 	}
-	s.Stats.LogLines.Add(int64(n))
-	return 0, nil
+	return s.WriteTracesLocal(b, n)
+}
+
+// WriteTracesLocal appends a converted trace batch directly to this node's store.
+func (s *Service) WriteTracesLocal(b *store.Batch, n int) error {
+	if n == 0 || b == nil || len(b.Rows[store.Spans]) == 0 {
+		return nil
+	}
+	if err := s.Store.Append(store.SignalTraces, b); err != nil {
+		return err
+	}
+	s.Stats.Spans.Add(int64(n))
+	return nil
 }
 
 func (s *Service) OTLPTraces(ctx context.Context, tenant string, td ptrace.Traces, size int) (int, error) {
@@ -144,12 +221,5 @@ func (s *Service) OTLPTraces(ctx context.Context, tenant string, td ptrace.Trace
 		return 0, limited(err)
 	}
 	b, n := ConvertTraces(tenant, td)
-	if n == 0 {
-		return 0, nil
-	}
-	if err := s.Store.Append(store.SignalTraces, b); err != nil {
-		return 0, err
-	}
-	s.Stats.Spans.Add(int64(n))
-	return 0, nil
+	return 0, s.WriteTraces(ctx, b, n)
 }

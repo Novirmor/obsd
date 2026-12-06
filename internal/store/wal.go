@@ -33,6 +33,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/klauspost/compress/s2"
+
 	"github.com/novirmor/obsd/internal/config"
 	"github.com/novirmor/obsd/internal/envvar"
 )
@@ -463,4 +465,43 @@ func (w *walWriter) write(payloads [][]byte) error {
 		w.buf = nil // do not pin a burst's buffer
 	}
 	return nil
+}
+
+// EncodeBatchWire encodes b into an S2-compressed wire frame for peer forwarding.
+func EncodeBatchWire(b *Batch) ([]byte, error) {
+	raw, err := encodeBatch([]byte{walVersion}, b)
+	if err != nil {
+		return nil, err
+	}
+	return s2.Encode(nil, raw), nil
+}
+
+// DecodeBatchWire decodes an S2-compressed wire frame produced by EncodeBatchWire.
+func DecodeBatchWire(frame []byte, signal string) (*Batch, error) {
+	n, err := s2.DecodedLen(frame)
+	if err != nil {
+		return nil, fmt.Errorf("wire batch length: %w", err)
+	}
+	if n > walMaxRecord {
+		return nil, fmt.Errorf("wire batch too large (%d > %d)", n, walMaxRecord)
+	}
+	raw, err := s2.Decode(nil, frame)
+	if err != nil {
+		return nil, fmt.Errorf("wire batch decompress: %w", err)
+	}
+	if len(raw) < 1 || raw[0] != walVersion {
+		return nil, fmt.Errorf("unsupported wire batch version")
+	}
+	tables := map[string]*Table{}
+	for _, tb := range SignalTables(signal) {
+		tables[tb.Name] = tb
+	}
+	batches, err := decodeBatches(raw, tables)
+	if err != nil {
+		return nil, fmt.Errorf("wire batch decode: %w", err)
+	}
+	if len(batches) == 0 {
+		return &Batch{}, nil
+	}
+	return batches[0], nil
 }
