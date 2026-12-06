@@ -18,6 +18,13 @@ minor versions, and there is no support commitment.
   (`503 Retry-After`), typed SQL builder (`internal/sqlb`), decoder/query/config
   fuzzing (`task test:fuzz`), and disjoint L1–L5 CI/local verification.
 
+## Post-v0.1.0 (on `feat/split-multi-ingester-ha`)
+
+- **Multi-ingester HA in split mode:** horizontal write scaling (`1..K`
+  `ingest,compact` nodes) with Valkey cluster leases, S2-compressed shared WAL,
+  exact-once orphan WAL takeover, consistent-hash peer forwarding with local
+  fallback, and querier wait-and-retry ([split-ha-plan.md](split-ha-plan.md)).
+
 ## Near-term: performance & stability
 
 - **Close the large-corpus ingest gap** to native Prometheus, Loki and Jaeger
@@ -30,10 +37,6 @@ minor versions, and there is no support commitment.
 
 ## Planned: scale & production features
 
-- **Ingester high availability and horizontal write scaling:** today in split
-  mode only `query` scales horizontally (`1..N`), while `ingest` is a single
-  writer with a local WAL. Multi-ingester HA is planned next for split
-  deployments.
 - **Prometheus Remote Write 2.0.**
 - **Alerting and recording rules** (until then, keep Prometheus or a ruler next
   to obsd).
