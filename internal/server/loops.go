@@ -111,7 +111,7 @@ func (s *Server) compactLoop(ctx context.Context) error {
 //   - split without Redis: no cache, since a querier alone cannot see the
 //     ingesters' late writes (compactors on Postgres still coordinate via the
 //     catalog lease table).
-func (s *Server) enableResultsCache() error {
+func (s *Server) enableResultsCache(ctx context.Context) error {
 	ingestRole, queryRole := s.cfg.HasRole("ingest"), s.cfg.HasRole("query")
 	if ingestRole && queryRole {
 		return s.PromQL.EnableResultsCache()
@@ -121,6 +121,10 @@ func (s *Server) enableResultsCache() error {
 		return nil
 	}
 	c := redis.NewClient(&redis.Options{Addr: addr, DialTimeout: 2 * time.Second, ReadTimeout: time.Second, WriteTimeout: time.Second})
+	if err := s.Store.EnableRedisCluster(ctx, c); err != nil {
+		return err
+	}
+	s.Store.EnableRedisHistSync(c)
 	if s.cfg.HasRole("compact") {
 		s.Store.EnableRedisMaintenanceLease(c)
 	}

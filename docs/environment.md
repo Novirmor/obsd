@@ -35,7 +35,11 @@ prefixes. These are existing interfaces, not interchangeable aliases.
 
 | Variable | Default | Meaning |
 |:---|:---|:---|
-| `OBSD_INGESTER_URLS` | unset | Querier only (`query` role without `ingest`): comma-separated base URLs of every ingester. The querier then reads their unflushed hot data through `POST /internal/v1/hot`, so freshness is tens of milliseconds instead of the flush interval. |
+| `OBSD_INGESTER_URLS` | unset | Querier only (`query` role without `ingest`): comma-separated base URLs of every ingester. The querier then reads their unflushed hot data through `POST /internal/v1/hot`, so freshness is tens of milliseconds instead of the flush interval. Used as static fallback when Valkey discovery (`obsd:ingesters`) has no registered entries. |
+| `OBSD_ADVERTISE_URL` | unset | Ingester only: internal `http(s)://host:port` base URL advertised by this ingester in Valkey (`obsd:ingesters`) for dynamic querier discovery. |
+| `OBSD_NODE_ID` | random 16-hex (or local WAL `node` file) | Optional explicit node identifier used in cluster leases and logs. |
+| `OBSD_LEASE_HEARTBEAT` | `500ms` | Ingester only: interval between cluster lease renewals in Valkey (`>= 100ms`, whole milliseconds). |
+| `OBSD_LEASE_TTL` | `2s` | Cluster lease expiration window without a heartbeat before an ingester is classified as orphaned (`>= 300ms` and `>= 3 * OBSD_LEASE_HEARTBEAT`, whole milliseconds). |
 | `OBSD_HOT_GRACE` | `5s` | Ingester only: how long flushed generations stay readable for queriers that pinned an older lake version. A querier older than that gets a 409 and retries on a newer snapshot. |
 | `OBSD_HOT_READ_TIMEOUT` | `2s` | Querier only: per-ingester HTTP timeout for `POST /internal/v1/hot` when reading unflushed hot data in parallel (`>= 1ms`, whole milliseconds). |
 
@@ -67,9 +71,11 @@ Every `OBSD_*` server variable is read at start-up, for every role, by
 `internal/envvar`. An empty variable means the default; a bad value stops
 the process with one message form: `OBSD_NAME="value": want …`.
 
-- `OBSD_APPEND_LAG`, `OBSD_HOT_GRACE`, `OBSD_HOT_READ_TIMEOUT` and
-  `OBSD_RESULTS_CACHE_LATE` take Go durations in whole milliseconds
-  (`OBSD_HOT_READ_TIMEOUT` and `OBSD_RESULTS_CACHE_LATE` at least `1ms`).
+- `OBSD_APPEND_LAG`, `OBSD_HOT_GRACE`, `OBSD_HOT_READ_TIMEOUT`,
+  `OBSD_LEASE_HEARTBEAT`, `OBSD_LEASE_TTL` and `OBSD_RESULTS_CACHE_LATE`
+  take Go durations in whole milliseconds (`OBSD_HOT_READ_TIMEOUT` and
+  `OBSD_RESULTS_CACHE_LATE` at least `1ms`, `OBSD_LEASE_HEARTBEAT` at least
+  `100ms`, `OBSD_LEASE_TTL >= 3 * OBSD_LEASE_HEARTBEAT`).
   The accepted forms are in `test/fixtures/runtime-duration.txt` and
   `test/fixtures/cache-options.txt`.
 - Byte sizes (`OBSD_*_HOT_MAX_BYTES`, `OBSD_HOT_BACKLOG_MAX_BYTES`) take a

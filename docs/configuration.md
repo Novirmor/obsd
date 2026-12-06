@@ -121,5 +121,6 @@ time. The Docker images already contain them.
 | `obsd_promql_results_cache_total` | range queries by results-cache outcome |
 | `obsd_query_active`, `obsd_query_cancelled_total` | queries holding a slot, and queries cancelled by the deadline or a disconnect |
 | `obsd_query_hot_only_reads_total` | query relations built from hot data alone |
+| `obsd_cluster_ingesters` | ingester registrations observed in Valkey by state (`active`, `draining`, `orphaned`) |
 | `obsd_duckdb_memory_bytes`, `obsd_duckdb_temporary_storage_bytes` | DuckDB memory and disk spill, per tag |
 | `obsd_go_cpu_seconds_total`, `obsd_go_gc_cpu_seconds_total`, `obsd_go_gc_cycles_total`, `obsd_go_heap_objects_bytes`, `obsd_go_heap_released_bytes`, `obsd_go_memory_mapped_bytes`, `obsd_go_maxprocs`, `obsd_go_cgo_calls_total` | Go runtime: CPU, GC, heap (DuckDB memory excluded), cgo crossings |

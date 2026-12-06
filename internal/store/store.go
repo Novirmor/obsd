@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"sort"
 	"strings"
@@ -92,6 +93,11 @@ type Store struct {
 	maintMu        sync.Mutex
 	maintLease     maintenanceLease
 	leaseNodeID    string
+	advertiseURL   string
+	leaseHeartbeat time.Duration
+	leaseTTL       time.Duration
+	cluster        *redisCluster
+	histSync       *redisHistSync
 	signals        map[string]*signalBuf
 	closed         atomic.Bool
 	admission      sync.RWMutex // Close waits for all accepted requests to be acknowledged
@@ -280,6 +286,10 @@ func newStoreSkeleton(cfg *config.Config, log *slog.Logger) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	advertiseURL, leaseHeartbeat, leaseTTL, nodeID, err := clusterEnvOptions()
+	if err != nil {
+		return nil, err
+	}
 	cn, err := duckdb.NewConnector("", nil)
 	if err != nil {
 		return nil, fmt.Errorf("duckdb: %w", err)
@@ -290,7 +300,8 @@ func newStoreSkeleton(cfg *config.Config, log *slog.Logger) (*Store, error) {
 		appendLag: appendLag, hotMax: hotMax, walReplay: map[string][3]int64{},
 		backlogMax: backlogMax, appendFlushRows: flushRows,
 		hotReadTimeout: hotReadTimeout, remoteHTTP: newRemoteHTTPClient(),
-		leaseNodeID: strings.ToLower(rand.Text()[:16]),
+		leaseNodeID: nodeID, advertiseURL: advertiseURL,
+		leaseHeartbeat: leaseHeartbeat, leaseTTL: leaseTTL,
 	}
 	if cfg.Storage.Catalog.Type == "postgres" && cfg.HasRole("compact") {
 		s.maintLease = newPGMaintenanceLease(s.DB, s.leaseNodeID)
@@ -438,6 +449,8 @@ func (s *Store) Close(ctx context.Context) error {
 		sb.mu.Unlock()
 	}
 	s.releaseMaintLease(ctx)
+	s.stopCluster(ctx, err == nil)
+	s.stopHistSync()
 	if s.remoteHTTP != nil {
 		s.remoteHTTP.CloseIdleConnections()
 	}
@@ -445,6 +458,34 @@ func (s *Store) Close(ctx context.Context) error {
 		err = cerr
 	}
 	return err
+}
+
+func clusterEnvOptions() (advertiseURL string, heartbeat, ttl time.Duration, nodeID string, err error) {
+	if raw := os.Getenv("OBSD_ADVERTISE_URL"); strings.TrimSpace(raw) != "" {
+		trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
+		u, perr := url.Parse(trimmed)
+		if perr != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return "", 0, 0, "", envvar.Error("OBSD_ADVERTISE_URL", raw, "an http(s)://host:port URL")
+		}
+		advertiseURL = trimmed
+	}
+	heartbeat, err = envvar.Duration("OBSD_LEASE_HEARTBEAT", 500*time.Millisecond, 100*time.Millisecond, true)
+	if err != nil {
+		return "", 0, 0, "", err
+	}
+	ttl, err = envvar.Duration("OBSD_LEASE_TTL", 2*time.Second, 300*time.Millisecond, true)
+	if err != nil {
+		return "", 0, 0, "", err
+	}
+	if ttl < 3*heartbeat {
+		return "", 0, 0, "", envvar.Error("OBSD_LEASE_TTL", os.Getenv("OBSD_LEASE_TTL"), "a duration >= 3 * OBSD_LEASE_HEARTBEAT")
+	}
+	if rawID := strings.TrimSpace(os.Getenv("OBSD_NODE_ID")); rawID != "" {
+		nodeID = sanitizeLeaseOwner(rawID)
+	} else {
+		nodeID = strings.ToLower(rand.Text()[:16])
+	}
+	return advertiseURL, heartbeat, ttl, nodeID, nil
 }
 
 // FlushConflicts returns the number of flush commit conflicts retried in place.

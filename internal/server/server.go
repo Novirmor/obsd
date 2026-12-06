@@ -97,7 +97,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		MaxPoints: cfg.Query.MaxPoints, MaxSamples: cfg.Query.MaxSamples,
 		MaxConcurrent: cfg.Query.MaxConcurrent, Log: log,
 	})
-	if err := s.enableResultsCache(); err != nil {
+	if err := s.enableResultsCache(ctx); err != nil {
 		st.Close(ctx)
 		return nil, err
 	}
@@ -264,6 +264,7 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	p.labelled("obsd_promql_results_cache_total", "Range queries by results cache outcome.", "counter", "outcome",
 		map[string]int64{"hit": hits, "partial": partial, "miss": misses})
 	p.counter("obsd_query_hot_only_reads_total", "Query relations built from hot data alone (window newer than the lake).", s.Store.HotOnlyReads())
+	p.labelled("obsd_cluster_ingesters", "Ingester registrations observed in Valkey.", "gauge", "state", s.Store.ClusterIngesterCounts(r.Context()))
 	writeRuntimeMetrics(&p.b)
 	s.writeDuckDBMemory(r.Context(), &p.b)
 	p.header("obsd_build_info", "Build information.", "gauge")
@@ -320,6 +321,7 @@ func (s *Server) Run(ctx context.Context) error {
 		s.ready.Store(false)
 		sctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
+		s.Store.BeginDrain(sctx)
 		for _, srv := range servers {
 			srv.Shutdown(sctx)
 		}

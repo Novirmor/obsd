@@ -62,10 +62,15 @@ func (s *Store) ServeHot(ctx context.Context, w io.Writer, table string, v, from
 		return 0, fmt.Errorf("unknown table %q", table)
 	}
 	s.makeVisible(t.Signal)
-	// Every row appended so far is visible now; its late-write marks must
-	// reach the querier's cache before the rows do.
+	// Every row appended so far is visible now; its late-write marks and
+	// hot histogram metric names must reach Valkey before the rows do.
 	if err := s.publishLate(ctx); err != nil {
 		return 0, err
+	}
+	if s.histSync != nil {
+		if err := s.histSync.publish(ctx); err != nil && s.log != nil {
+			s.log.Warn("publish hot histogram metric names", "err", err)
+		}
 	}
 	sn, err := s.pinHotSnapshot(t, v)
 	if err != nil {
@@ -217,10 +222,22 @@ func newRemoteHTTPClient() *http.Client {
 	return &http.Client{Transport: tr}
 }
 
+func (s *Store) remoteURLs(ctx context.Context) []string {
+	if !s.cfg.HasRole("query") || s.cfg.HasRole("ingest") {
+		return nil
+	}
+	if s.cluster != nil {
+		if urls, _, err := s.cluster.discover(ctx); err == nil && len(urls) > 0 {
+			return urls
+		}
+	}
+	return s.remotes
+}
+
 // remoteParts returns SELECT cols FROM each ingester's rows of t (time >=
 // fromNs), fetching them on first use within this snapshot.
 func (sn *Snapshot) remoteParts(ctx context.Context, t *Table, fromNs int64, cols sqlb.SQL, f RemoteFilter) []sqlb.SQL {
-	remotes := sn.s.remotes
+	remotes := sn.s.remoteURLs(ctx)
 	if len(remotes) == 0 {
 		return nil
 	}
@@ -236,6 +253,9 @@ func (sn *Snapshot) remoteParts(ctx context.Context, t *Table, fromNs int64, col
 			sn.s.dropTables(rel.tables)
 		}
 		rel = sn.fetchAllRemotes(ctx, remotes, t, fromNs, f)
+		if rel.err != nil && sn.s.cluster != nil {
+			sn.s.cluster.invalidate()
+		}
 		sn.remote[key] = rel
 	}
 	if rel.err != nil {
