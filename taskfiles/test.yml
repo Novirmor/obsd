@@ -51,6 +51,7 @@ tasks:
         run_suite "test:e2e" task test:e2e
         run_suite "test:e2e-split" task test:e2e-split
         run_suite "test:e2e-redis" task test:e2e-redis
+        run_suite "test:e2e-ha" task test:e2e-ha
         if [ ! -x bin/prometheus ]; then task test:prometheus; fi
         run_suite "test:correctness" task test:correctness
         run_suite "test:fuzz" task test:fuzz
@@ -165,6 +166,11 @@ tasks:
     desc: Build the image and test split hot reads and cache invalidation (ingester + querier + Valkey (Redis-compatible))
     cmds:
       - uv run --no-project python test/e2e/split_redis.py
+
+  e2e-ha:
+    desc: Build the image and run the 3-ingester + 2-querier SIGKILL HA chaos test
+    cmds:
+      - uv run --no-project python test/e2e/split_ha.py
 
   e2e-down:
     desc: Tear down the e2e compose projects and their volumes

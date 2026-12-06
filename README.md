@@ -135,10 +135,11 @@ docker compose up -d --build --wait
 | `3000` | Grafana, with the three data sources provisioned |
 
 **Split stack (separate `ingester` and `querier`):** runs over Postgres + S3 +
-Valkey (Redis-compatible) in [`examples/split`](examples/split/). Stateless
-`querier` replicas (`-roles query`) scale horizontally (`1..N`); `ingester`
-(`-roles ingest,compact`) is currently a **single writer** with a local WAL
-(ingester HA is on the [roadmap](docs/roadmap.md)):
+Valkey (Redis-compatible) in [`examples/split`](examples/split/). Both
+stateless `querier` replicas (`-roles query`) and `ingester` replicas
+(`-roles ingest,compact`, using Valkey cluster leases, shared S2 WAL with
+exact-once orphan takeover, and consistent-hash peer forwarding) scale
+horizontally (details in [split-ha-plan](docs/split-ha-plan.md)):
 
 ```bash
 cd examples/split

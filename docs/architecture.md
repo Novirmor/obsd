@@ -153,6 +153,15 @@ sequenceDiagram
 
 Both shapes have runnable examples in [`examples/`](../examples/).
 
+### Multi-ingester HA in split mode
+
+When multiple `ingest,compact` replicas share Postgres, S3 and Valkey (`OBSD_REDIS_ADDR` + per-replica `OBSD_ADVERTISE_URL`):
+
+- **Discovery & leases:** Ingesters register in Valkey (`obsd:ingesters`) with `TIME`-based heartbeats (`OBSD_LEASE_HEARTBEAT` / `OBSD_LEASE_TTL`). Queriers discover active peers dynamically and fan out `POST /internal/v1/hot` reads in parallel (`OBSD_HOT_READ_TIMEOUT`).
+- **Shared WAL & exact-once takeover:** With `OBSD_WAL_BACKEND=auto` (defaulting to `redis` on Postgres + Valkey) or `redis`, batches are S2-compressed and CRC-32C framed in Valkey without TTLs. If an ingester's lease expires, a surviving ingester atomically claims the orphan, skips segments already in DuckLake (`committedSegments`), flushes uncommitted segments once, and deletes the dead keys.
+- **Consistent-hash peer forwarding:** When `OBSD_PEER_FORWARD=on`, ingesters shard incoming metrics (`series_id`), logs (`stream_id`) and traces (`trace_id`) across active peers with a single-hop guard (`X-Obsd-Peer-Forward: 1`) and automatic local-write fallback on peer failure or draining (`OBSD_PEER_FORWARD_TIMEOUT`).
+- **Querier continuity & compactor singleton:** Queriers wait and retry (`OBSD_HOT_READ_WAIT`) while orphan WAL takeover completes, optionally falling back to partial results with API `warnings` when `OBSD_HOT_READ_STRICT=off`. Compaction and retention run under a single Valkey/Postgres leader lease (`obsd:compact:leader`).
+
 ## Recommended setups
 
 Measured on a 4-vCPU DigitalOcean `c-4` VPS (Intel Xeon Platinum 8168 @

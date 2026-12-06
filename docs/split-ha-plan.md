@@ -1,6 +1,6 @@
 # Split Multi-Ingester and High Availability Plan
 
-**Status:** Approved architecture design (2026-12-05), target branch `feat/split-multi-ingester-ha`.
+**Status:** Implemented (Phases 1–5 on branch `feat/split-multi-ingester-ha`, 2026-12-06).
 
 ## 1. Goal and non-goals
 
