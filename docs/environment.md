@@ -37,6 +37,7 @@ prefixes. These are existing interfaces, not interchangeable aliases.
 |:---|:---|:---|
 | `OBSD_INGESTER_URLS` | unset | Querier only (`query` role without `ingest`): comma-separated base URLs of every ingester. The querier then reads their unflushed hot data through `POST /internal/v1/hot`, so freshness is tens of milliseconds instead of the flush interval. |
 | `OBSD_HOT_GRACE` | `5s` | Ingester only: how long flushed generations stay readable for queriers that pinned an older lake version. A querier older than that gets a 409 and retries on a newer snapshot. |
+| `OBSD_HOT_READ_TIMEOUT` | `2s` | Querier only: per-ingester HTTP timeout for `POST /internal/v1/hot` when reading unflushed hot data in parallel (`>= 1ms`, whole milliseconds). |
 
 ## Server
 
@@ -66,10 +67,11 @@ Every `OBSD_*` server variable is read at start-up, for every role, by
 `internal/envvar`. An empty variable means the default; a bad value stops
 the process with one message form: `OBSD_NAME="value": want …`.
 
-- `OBSD_APPEND_LAG`, `OBSD_HOT_GRACE` and `OBSD_RESULTS_CACHE_LATE` take Go
-  durations in whole milliseconds (`OBSD_RESULTS_CACHE_LATE` at least
-  `1ms`). The accepted forms are in `test/fixtures/runtime-duration.txt`
-  and `test/fixtures/cache-options.txt`.
+- `OBSD_APPEND_LAG`, `OBSD_HOT_GRACE`, `OBSD_HOT_READ_TIMEOUT` and
+  `OBSD_RESULTS_CACHE_LATE` take Go durations in whole milliseconds
+  (`OBSD_HOT_READ_TIMEOUT` and `OBSD_RESULTS_CACHE_LATE` at least `1ms`).
+  The accepted forms are in `test/fixtures/runtime-duration.txt` and
+  `test/fixtures/cache-options.txt`.
 - Byte sizes (`OBSD_*_HOT_MAX_BYTES`, `OBSD_HOT_BACKLOG_MAX_BYTES`) take a
   count or a unit, as in the config file (`64MB`).
   `OBSD_RESULTS_CACHE_BYTES` takes a plain count.

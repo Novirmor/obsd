@@ -12,7 +12,6 @@ import (
 	"math"
 	"net"
 	"net/http"
-	"os"
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
@@ -20,8 +19,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
-
-	"github.com/redis/go-redis/v9"
 
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
@@ -244,6 +241,7 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	p.counter("obsd_ingest_requests_total", "Ingest requests.", st.Requests.Load())
 	p.counter("obsd_flushes_total", "Hot buffer flushes.", s.flushes.Load())
 	p.counter("obsd_flush_errors_total", "Failed flushes.", s.flushErrors.Load())
+	p.counter("obsd_flush_conflicts_total", "Flush commit conflicts retried in place.", s.Store.FlushConflicts())
 	p.counter("obsd_compactions_total", "Lake maintenance runs.", s.compactions.Load())
 	p.counter("obsd_compaction_errors_total", "Failed maintenance runs.", s.compactErrors.Load())
 	p.gauge("obsd_query_active", "Read queries currently holding a query slot.", s.queryActive.Load())
@@ -272,62 +270,6 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(&p.b, "obsd_build_info{version=%q,preset=%q} 1\n", Version, s.cfg.Preset)
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 	w.Write([]byte(p.b.String()))
-}
-
-func (s *Server) flushLoop(ctx context.Context) error {
-	t := time.NewTicker(s.cfg.Ingest.FlushInterval)
-	defer t.Stop()
-	reqs := s.Store.FlushRequests()
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-t.C:
-		case <-reqs:
-			s.log.Debug("flush requested by hot buffer size")
-		}
-		if err := s.Store.Flush(ctx); err != nil && ctx.Err() == nil {
-			s.flushErrors.Add(1)
-			s.log.Error("flush failed (will retry)", "err", err)
-			continue
-		}
-		s.flushes.Add(1)
-	}
-}
-
-func (s *Server) maintain(ctx context.Context, retention bool) error {
-	if retention {
-		if err := s.Store.ApplyRetention(ctx, time.Now()); err != nil {
-			return err
-		}
-	}
-	return s.Store.Compact(ctx, time.Now())
-}
-
-func (s *Server) compactLoop(ctx context.Context) error {
-	t := time.NewTicker(s.cfg.Compact.Interval)
-	defer t.Stop()
-	lastRetention := time.Time{}
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-t.C:
-		}
-		doRet := time.Since(lastRetention) >= s.cfg.Compact.RetentionPeriod
-		if err := s.maintain(ctx, doRet); err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			s.compactErrors.Add(1)
-			s.log.Warn("lake maintenance failed (will retry)", "err", err)
-			continue
-		}
-		if doRet {
-			lastRetention = time.Now()
-		}
-		s.compactions.Add(1)
-	}
 }
 
 // Run serves until ctx is cancelled, then flushes and shuts down.
@@ -521,36 +463,6 @@ func (s *Server) serveHot(w http.ResponseWriter, r *http.Request) {
 	if err := hw.finish(rows); err != nil {
 		s.log.Warn("hot read response", "err", err)
 	}
-}
-
-// enableResultsCache picks the results cache backend:
-//   - standalone (ingest and query in one process): an in-process LRU; the
-//     process sees every write, so its own late-write marks suffice;
-//   - split, with OBSD_REDIS_ADDR: queriers cache in Redis, and ingesters
-//     mark their late writes there;
-//   - split without Redis: no cache, since a querier alone cannot see the
-//     ingesters' late writes.
-func (s *Server) enableResultsCache() error {
-	ingest, query := s.cfg.HasRole("ingest"), s.cfg.HasRole("query")
-	if ingest && query {
-		return s.PromQL.EnableResultsCache()
-	}
-	addr := os.Getenv("OBSD_REDIS_ADDR")
-	if addr == "" {
-		return nil
-	}
-	c := redis.NewClient(&redis.Options{Addr: addr, DialTimeout: 2 * time.Second, ReadTimeout: time.Second, WriteTimeout: time.Second})
-	if query {
-		s.log.Info("results cache", "backend", "redis", "addr", addr)
-		return s.PromQL.EnableSharedResultsCache(c)
-	}
-	late, err := promql.CacheLate()
-	if err != nil {
-		return err
-	}
-	s.log.Info("late-write marks", "backend", "redis", "addr", addr)
-	s.Store.EnableRedisLateMarks(late, c)
-	return nil
 }
 
 // writeDuckDBMemory reports DuckDB's own memory by tag (buffer pool use

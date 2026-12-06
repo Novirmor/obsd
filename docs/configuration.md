@@ -114,7 +114,7 @@ time. The Docker images already contain them.
 | `obsd_hot_bytes` | bytes buffered in memory, per signal |
 | `obsd_hot_backlog_bytes`, `obsd_hot_backlog_max_bytes` | rotated data waiting for a lake commit, and the limit past which writes get 503 |
 | `obsd_hot_buffer_failed` | 1 once a hot buffer refuses writes until restart |
-| `obsd_flushes_total`, `obsd_flush_errors_total` | lake flushes and failed flushes |
+| `obsd_flushes_total`, `obsd_flush_errors_total`, `obsd_flush_conflicts_total` | lake flushes, failed flushes, and commit conflicts retried in place |
 | `obsd_compactions_total`, `obsd_compaction_errors_total` | lake maintenance runs and failures |
 | `obsd_wal_replayed_rows_total`, `obsd_wal_torn_tail_bytes`, `obsd_wal_unclean_shutdown` | what WAL recovery found at startup, per signal |
 | `obsd_late_marks_pending` | series whose late-write marks wait for Redis (split mode) |

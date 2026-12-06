@@ -78,6 +78,39 @@ subset of rows and queriers union all of them accurately), we can separate
 **durability** (shared 15-second WAL in Valkey + orphan takeover) from
 **locality** (consistent-hash peer forwarding with automatic local fallback).
 
+### 2.1 Measured risk-spike baseline (2026-12-05)
+
+Before implementation, two risks were benchmarked against live `postgres:17` and
+replicated `valkey:8.1` (`primary + replica`):
+
+1. **DuckLake concurrent multi-writer flushes (`K = 1, 2, 4, 8` barrier-synced
+   writers to the same series, logs and spans):**
+   - **180 / 180 (`100%`) first-attempt commits succeeded** (`0` transaction
+     conflicts, `0` unreferenced orphan `.parquet` files, `100%` row integrity;
+     `K=4` `p50=179ms / p95=476ms`, `K=8` `p50=316ms / p95=769ms`).
+   - **1 Compactor + 4 concurrent flushers:** `14/14` compactions and `32/32`
+     writer flushes succeeded with `0` conflicts.
+   - **2 simultaneous compactors (no leader lock):** immediate DuckLake commit
+     conflict (`Transaction conflict - attempting to compact file with index
+     "0"`), confirming that a **compactor leader lock is mandatory**.
+   - **Latent `s.committing` stall (`flush.go` + `remotehot.go`):** if a
+     transient error leaves `s.unresolved != nil`, `s.committing` remains `true`
+     until the next flush tick (`15s`), causing `pinHotSnapshot` to time out
+     after `5s` (`flush commit still in flight`) on every hot read. Immediate
+     `resolveCommit` after a commit error closes this window.
+2. **Valkey WAL throughput, latency and memory footprint:**
+   - At `49 KiB` write groups (`2,000` samples) across `12` concurrent streams
+     (`4 ingesters × 3 signals`), `valkey-single` measured `p50 = 377 µs` at
+     **`62.2 M samples/s` (`1.48 GiB/s`)**, and `valkey-wait-1` (`WAIT 1` with a
+     live replica) measured `p50 = 466 µs` at **`14.7 M samples/s`** — `45×`
+     above a single ingester's CPU ceiling (`0.32 M/s`).
+   - Uncompressed `encodeBatch` records for a `15s` window at `320k samples/s`
+     (`4.8M` samples = `114.5 MiB`) consumed **`+130.7 MiB`** of Valkey memory
+     (`100%` reclaimed by `DEL`). Because the legacy split Compose stack used
+     `--maxmemory 64mb`, **Valkey WAL records must be S2-compressed**
+     (`github.com/klauspost/compress/s2`, already in `go.mod`, reducing footprint
+     `3–5×`) and split Valkey deployments must size `maxmemory >= 256mb`.
+
 ---
 
 ## 3. System architecture
@@ -192,11 +225,13 @@ Each ingester process uses a unique `node_id` (16-hex random ID at startup, or
     catalog and `OBSD_REDIS_ADDR` (or `OBSD_WAL_REDIS_ADDR`) is set, and
     `local` otherwise (preserving standalone behavior).
 - In `redis` mode, `signalBuf`'s write-group syncer encodes each coalesced
-  batch using the existing framed record format (`u32 len | u32 crc32c |
-  encodeBatch payload`) and appends it to Valkey via pipelined
+  batch using the existing framed record format, compresses the payload with S2
+  (`klauspost/compress/s2`, tagged in the record header so local and compressed
+  frames share one decoder), and appends it to Valkey via pipelined
   `SADD obsd:wal:<node>:segs <signal>:<seg>` +
   `RPUSH obsd:wal:<node>:<signal>:<seg> <record>` **before** unblocking client
-  ACKs.
+  ACKs. Split Valkey configs set `--maxmemory >= 256mb` to leave ample headroom
+  for both the `15s` compressed WAL tail and `volatile-lru` cache entries.
   - When `OBSD_WAL_REDIS_WAIT_REPLICAS` > `0` (for primary+replica Valkey), the
     pipeline appends `WAIT <replicas> <timeout_ms>` before ACK.
 - Generation rotation advances `<seg>` (`00000001`, `00000002`, …) and attaches

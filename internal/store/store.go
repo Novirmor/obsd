@@ -11,10 +11,12 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"database/sql/driver"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"sort"
 	"strings"
@@ -78,15 +80,21 @@ type Store struct {
 	// flushed generations for hotGrace so a querier pinned to a slightly
 	// older lake version still finds them; droppedUpTo (under mu) is the
 	// newest flushedAt dropped, below which it can no longer answer.
-	hotGrace    time.Duration
-	droppedUpTo int64
-	remotes     []string // querier: ingester base URLs
-	remoteSeq   atomic.Int64
+	hotGrace       time.Duration
+	hotReadTimeout time.Duration
+	droppedUpTo    int64
+	remotes        []string // querier: ingester base URLs
+	remoteHTTP     *http.Client
+	remoteSeq      atomic.Int64
 
-	flushMu   sync.Mutex // one flush at a time
-	signals   map[string]*signalBuf
-	closed    atomic.Bool
-	admission sync.RWMutex // Close waits for all accepted requests to be acknowledged
+	flushMu        sync.Mutex // one flush at a time
+	flushConflicts atomic.Int64
+	maintMu        sync.Mutex
+	maintLease     maintenanceLease
+	leaseNodeID    string
+	signals        map[string]*signalBuf
+	closed         atomic.Bool
+	admission      sync.RWMutex // Close waits for all accepted requests to be acknowledged
 
 	// hotMax is the generation size that triggers a flush, per signal:
 	// ingest.hot_max_bytes unless OBSD_METRICS_HOT_MAX_BYTES or
@@ -256,6 +264,10 @@ func newStoreSkeleton(cfg *config.Config, log *slog.Logger) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	hotReadTimeout, err := envvar.Duration("OBSD_HOT_READ_TIMEOUT", 2*time.Second, time.Millisecond, true)
+	if err != nil {
+		return nil, err
+	}
 	flushRows, err := envvar.Int("OBSD_APPEND_FLUSH_ROWS", 64<<10, 1)
 	if err != nil {
 		return nil, err
@@ -277,6 +289,11 @@ func newStoreSkeleton(cfg *config.Config, log *slog.Logger) (*Store, error) {
 		signals: map[string]*signalBuf{}, series: newSeriesIndex(),
 		appendLag: appendLag, hotMax: hotMax, walReplay: map[string][3]int64{},
 		backlogMax: backlogMax, appendFlushRows: flushRows,
+		hotReadTimeout: hotReadTimeout, remoteHTTP: newRemoteHTTPClient(),
+		leaseNodeID: strings.ToLower(rand.Text()[:16]),
+	}
+	if cfg.Storage.Catalog.Type == "postgres" && cfg.HasRole("compact") {
+		s.maintLease = newPGMaintenanceLease(s.DB, s.leaseNodeID)
 	}
 	// Split mode: a querier reads the ingesters' hot data, an ingester keeps
 	// flushed generations briefly for such readers. These options stay in the
@@ -420,11 +437,18 @@ func (s *Store) Close(ctx context.Context) error {
 		sb.conn.Close()
 		sb.mu.Unlock()
 	}
+	s.releaseMaintLease(ctx)
+	if s.remoteHTTP != nil {
+		s.remoteHTTP.CloseIdleConnections()
+	}
 	if cerr := s.DB.Close(); err == nil {
 		err = cerr
 	}
 	return err
 }
+
+// FlushConflicts returns the number of flush commit conflicts retried in place.
+func (s *Store) FlushConflicts() int64 { return s.flushConflicts.Load() }
 
 // orderedTables returns a generation's tables in flush order, so derived
 // columns (metrics_samples.metric_name) can join tables flushed earlier in

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -21,6 +22,7 @@ import (
 	"github.com/apache/arrow-go/v18/arrow/ipc"
 	"github.com/duckdb/duckdb-go/v2"
 	"github.com/novirmor/obsd/internal/sqlb"
+	"golang.org/x/sync/errgroup"
 )
 
 // Remote hot reads, split mode. A querier has no hot data of its own: the
@@ -203,12 +205,23 @@ type remoteRel struct {
 	err    error
 }
 
-var remoteClient = &http.Client{Timeout: 30 * time.Second}
+func newRemoteHTTPClient() *http.Client {
+	tr := &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		MaxIdleConns:          128,
+		MaxIdleConnsPerHost:   32,
+		IdleConnTimeout:       90 * time.Second,
+		ExpectContinueTimeout: time.Second,
+	}
+	return &http.Client{Transport: tr}
+}
 
 // remoteParts returns SELECT cols FROM each ingester's rows of t (time >=
 // fromNs), fetching them on first use within this snapshot.
 func (sn *Snapshot) remoteParts(ctx context.Context, t *Table, fromNs int64, cols sqlb.SQL, f RemoteFilter) []sqlb.SQL {
-	if len(sn.s.remotes) == 0 {
+	remotes := sn.s.remotes
+	if len(remotes) == 0 {
 		return nil
 	}
 	sn.remoteMu.Lock()
@@ -222,17 +235,7 @@ func (sn *Snapshot) remoteParts(ctx context.Context, t *Table, fromNs int64, col
 		if rel != nil {
 			sn.s.dropTables(rel.tables)
 		}
-		rel = &remoteRel{fromNs: fromNs}
-		for _, base := range sn.s.remotes {
-			name, err := sn.fetchRemote(ctx, base, t, fromNs, f)
-			if err != nil {
-				rel.err = fmt.Errorf("remote hot %s from %s: %w", t.Name, base, err)
-				break
-			}
-			if name != "" {
-				rel.tables = append(rel.tables, name)
-			}
-		}
+		rel = sn.fetchAllRemotes(ctx, remotes, t, fromNs, f)
 		sn.remote[key] = rel
 	}
 	if rel.err != nil {
@@ -246,20 +249,74 @@ func (sn *Snapshot) remoteParts(ctx context.Context, t *Table, fromNs int64, col
 	return out
 }
 
-func (sn *Snapshot) fetchRemote(ctx context.Context, base string, t *Table, fromNs int64, f RemoteFilter) (string, error) {
+func (sn *Snapshot) fetchAllRemotes(ctx context.Context, remotes []string, t *Table, fromNs int64, f RemoteFilter) *remoteRel {
+	rel := &remoteRel{fromNs: fromNs}
+	body, err := json.Marshal(f)
+	if err != nil {
+		rel.err = err
+		return rel
+	}
+	if len(remotes) == 1 {
+		name, err := sn.fetchRemote(ctx, remotes[0], t, fromNs, body)
+		if err != nil {
+			rel.err = fmt.Errorf("remote hot %s from %s: %w", t.Name, remotes[0], err)
+			return rel
+		}
+		if name != "" {
+			rel.tables = []string{name}
+		}
+		return rel
+	}
+	names := make([]string, len(remotes))
+	g, gctx := errgroup.WithContext(ctx)
+	for i, base := range remotes {
+		g.Go(func() error {
+			name, err := sn.fetchRemote(gctx, base, t, fromNs, body)
+			if err != nil {
+				return fmt.Errorf("remote hot %s from %s: %w", t.Name, base, err)
+			}
+			names[i] = name
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		var partial []string
+		for _, n := range names {
+			if n != "" {
+				partial = append(partial, n)
+			}
+		}
+		sn.s.dropTables(partial)
+		rel.err = err
+		return rel
+	}
+	for _, n := range names {
+		if n != "" {
+			rel.tables = append(rel.tables, n)
+		}
+	}
+	return rel
+}
+
+func (sn *Snapshot) fetchRemote(ctx context.Context, base string, t *Table, fromNs int64, body []byte) (string, error) {
+	if sn.s.hotReadTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, sn.s.hotReadTimeout)
+		defer cancel()
+	}
 	qv := url.Values{"table": {t.Name}, "version": {strconv.FormatInt(sn.Version, 10)}}
 	if fromNs != math.MinInt64 {
 		qv.Set("from", strconv.FormatInt(fromNs, 10))
-	}
-	body, err := json.Marshal(f)
-	if err != nil {
-		return "", err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/internal/v1/hot?"+qv.Encode(), bytes.NewReader(body))
 	if err != nil {
 		return "", err
 	}
-	resp, err := remoteClient.Do(req)
+	client := sn.s.remoteHTTP
+	if client == nil {
+		client = http.DefaultClient
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", err
 	}
