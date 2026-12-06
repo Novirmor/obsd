@@ -117,10 +117,12 @@ time. The Docker images already contain them.
 | `obsd_flushes_total`, `obsd_flush_errors_total`, `obsd_flush_conflicts_total` | lake flushes, failed flushes, and commit conflicts retried in place |
 | `obsd_compactions_total`, `obsd_compaction_errors_total` | lake maintenance runs and failures |
 | `obsd_wal_replayed_rows_total`, `obsd_wal_torn_tail_bytes`, `obsd_wal_unclean_shutdown` | what WAL recovery found at startup, per signal |
+| `obsd_wal_takeovers_total`, `obsd_wal_takeover_rows_total` | orphan WAL takeover attempts by outcome (`ok`, `error`), and recovered rows per signal |
 | `obsd_late_marks_pending` | series whose late-write marks wait for Redis (split mode) |
 | `obsd_promql_results_cache_total` | range queries by results-cache outcome |
 | `obsd_query_active`, `obsd_query_cancelled_total` | queries holding a slot, and queries cancelled by the deadline or a disconnect |
 | `obsd_query_hot_only_reads_total` | query relations built from hot data alone |
+| `obsd_hot_read_retries_total`, `obsd_hot_read_partial_total` | remote hot-read retries during orphan takeover, and queries that fell back to partial hot results |
 | `obsd_cluster_ingesters` | ingester registrations observed in Valkey by state (`active`, `draining`, `orphaned`) |
 | `obsd_duckdb_memory_bytes`, `obsd_duckdb_temporary_storage_bytes` | DuckDB memory and disk spill, per tag |
 | `obsd_go_cpu_seconds_total`, `obsd_go_gc_cpu_seconds_total`, `obsd_go_gc_cycles_total`, `obsd_go_heap_objects_bytes`, `obsd_go_heap_released_bytes`, `obsd_go_memory_mapped_bytes`, `obsd_go_maxprocs`, `obsd_go_cgo_calls_total` | Go runtime: CPU, GC, heap (DuckDB memory excluded), cgo crossings |

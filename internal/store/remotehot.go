@@ -17,12 +17,12 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/apache/arrow-go/v18/arrow/ipc"
 	"github.com/duckdb/duckdb-go/v2"
 	"github.com/novirmor/obsd/internal/sqlb"
-	"golang.org/x/sync/errgroup"
 )
 
 // Remote hot reads, split mode. A querier has no hot data of its own: the
@@ -41,7 +41,10 @@ import (
 
 // ErrHotGone means the ingester no longer holds a generation the pinned
 // version still needs; the query must be retried on a newer snapshot.
-var ErrHotGone = errors.New("ingester dropped hot data newer than the pinned lake version; retry the query")
+var (
+	ErrHotGone          = errors.New("ingester dropped hot data newer than the pinned lake version; retry the query")
+	errRemoteHotRefused = errors.New("ingester refused hot read")
+)
 
 const hotContentType = "application/vnd.apache.arrow.stream"
 
@@ -222,22 +225,60 @@ func newRemoteHTTPClient() *http.Client {
 	return &http.Client{Transport: tr}
 }
 
-func (s *Store) remoteURLs(ctx context.Context) []string {
+func (s *Store) remoteURLs(ctx context.Context) (urls []string, fromCluster bool) {
 	if !s.cfg.HasRole("query") || s.cfg.HasRole("ingest") {
-		return nil
+		return nil, false
 	}
 	if s.cluster != nil {
 		if urls, _, err := s.cluster.discover(ctx); err == nil && len(urls) > 0 {
-			return urls
+			return urls, true
 		}
 	}
-	return s.remotes
+	return s.remotes, false
+}
+
+func (s *Store) waitForOrphans(ctx context.Context) (remainingOrphans bool) {
+	_, hasOrphaned, err := s.cluster.discover(ctx)
+	if err != nil || !hasOrphaned {
+		return false
+	}
+	if s.hotReadWait <= 0 {
+		return true
+	}
+	deadline := time.Now().Add(s.hotReadWait)
+	backoff := 100 * time.Millisecond
+	for {
+		if !time.Now().Before(deadline) {
+			return true
+		}
+		s.hotReadRetries.Add(1)
+		wait := min(backoff, time.Until(deadline))
+		if wait <= 0 {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return true
+		case <-time.After(wait):
+		}
+		backoff = min(backoff+100*time.Millisecond, 250*time.Millisecond)
+		s.cluster.invalidate()
+		_, hasOrphaned, err = s.cluster.discover(ctx)
+		if err != nil || !hasOrphaned {
+			return false
+		}
+	}
+}
+
+// HotReadStats returns (retries, partialResponses) for self-metrics.
+func (s *Store) HotReadStats() (retries, partial int64) {
+	return s.hotReadRetries.Load(), s.hotReadPartial.Load()
 }
 
 // remoteParts returns SELECT cols FROM each ingester's rows of t (time >=
 // fromNs), fetching them on first use within this snapshot.
 func (sn *Snapshot) remoteParts(ctx context.Context, t *Table, fromNs int64, cols sqlb.SQL, f RemoteFilter) []sqlb.SQL {
-	remotes := sn.s.remoteURLs(ctx)
+	remotes, fromCluster := sn.s.remoteURLs(ctx)
 	if len(remotes) == 0 {
 		return nil
 	}
@@ -252,10 +293,7 @@ func (sn *Snapshot) remoteParts(ctx context.Context, t *Table, fromNs int64, col
 		if rel != nil {
 			sn.s.dropTables(rel.tables)
 		}
-		rel = sn.fetchAllRemotes(ctx, remotes, t, fromNs, f)
-		if rel.err != nil && sn.s.cluster != nil {
-			sn.s.cluster.invalidate()
-		}
+		rel = sn.fetchWithRetry(ctx, remotes, fromCluster, t, fromNs, f)
 		sn.remote[key] = rel
 	}
 	if rel.err != nil {
@@ -269,62 +307,116 @@ func (sn *Snapshot) remoteParts(ctx context.Context, t *Table, fromNs int64, col
 	return out
 }
 
-func (sn *Snapshot) fetchAllRemotes(ctx context.Context, remotes []string, t *Table, fromNs int64, f RemoteFilter) *remoteRel {
-	rel := &remoteRel{fromNs: fromNs}
+func (sn *Snapshot) fetchWithRetry(ctx context.Context, remotes []string, fromCluster bool, t *Table, fromNs int64, f RemoteFilter) *remoteRel {
 	body, err := json.Marshal(f)
 	if err != nil {
-		rel.err = err
-		return rel
+		return &remoteRel{fromNs: fromNs, err: err}
 	}
-	if len(remotes) == 1 {
-		name, err := sn.fetchRemote(ctx, remotes[0], t, fromNs, body)
-		if err != nil {
-			rel.err = fmt.Errorf("remote hot %s from %s: %w", t.Name, remotes[0], err)
-			return rel
+	deadline := time.Now().Add(sn.s.hotReadWait)
+	backoff := 100 * time.Millisecond
+	for {
+		tables, failCount, firstErr := sn.fetchAllParallel(ctx, remotes, sn.Version, t, fromNs, body)
+		if failCount == 0 {
+			return &remoteRel{fromNs: fromNs, tables: tables}
 		}
-		if name != "" {
-			rel.tables = []string{name}
+		if errors.Is(firstErr, ErrHotGone) || errors.Is(firstErr, errRemoteHotRefused) {
+			sn.s.dropTables(tables)
+			return &remoteRel{fromNs: fromNs, err: firstErr}
 		}
-		return rel
-	}
-	names := make([]string, len(remotes))
-	g, gctx := errgroup.WithContext(ctx)
-	for i, base := range remotes {
-		g.Go(func() error {
-			name, err := sn.fetchRemote(gctx, base, t, fromNs, body)
-			if err != nil {
-				return fmt.Errorf("remote hot %s from %s: %w", t.Name, base, err)
+		if fromCluster && sn.s.cluster != nil && sn.s.hotReadWait > 0 && time.Now().Before(deadline) && ctx.Err() == nil {
+			sn.s.dropTables(tables)
+			sn.s.hotReadRetries.Add(1)
+			if !sleepBackoff(ctx, min(backoff, time.Until(deadline))) {
+				return &remoteRel{fromNs: fromNs, err: ctx.Err()}
 			}
-			names[i] = name
-			return nil
-		})
-	}
-	if err := g.Wait(); err != nil {
-		var partial []string
-		for _, n := range names {
-			if n != "" {
-				partial = append(partial, n)
-			}
+			backoff = min(backoff+100*time.Millisecond, 250*time.Millisecond)
+			sn.s.cluster.invalidate()
+			remotes, fromCluster = sn.s.remoteURLs(ctx)
+			sn.refreshVersion(ctx)
+			continue
 		}
-		sn.s.dropTables(partial)
-		rel.err = err
-		return rel
-	}
-	for _, n := range names {
-		if n != "" {
-			rel.tables = append(rel.tables, n)
+		if sn.s.hotReadStrict || !fromCluster {
+			sn.s.dropTables(tables)
+			return &remoteRel{fromNs: fromNs, err: firstErr}
 		}
+		sn.s.cluster.invalidate()
+		sn.s.hotReadPartial.Add(1)
+		sn.addWarning(fmt.Sprintf("partial hot read: %d ingester(s) unreachable", failCount))
+		return &remoteRel{fromNs: fromNs, tables: tables}
 	}
-	return rel
 }
 
-func (sn *Snapshot) fetchRemote(ctx context.Context, base string, t *Table, fromNs int64, body []byte) (string, error) {
+func sleepBackoff(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
+		return ctx.Err() == nil
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(d):
+		return true
+	}
+}
+
+func (sn *Snapshot) refreshVersion(ctx context.Context) {
+	var freshVer int64
+	if sn.s.DB.QueryRowContext(ctx, currentSnapshotSQL).Scan(&freshVer) == nil && freshVer > sn.Version {
+		sn.Version = freshVer
+	}
+}
+
+func (sn *Snapshot) fetchAllParallel(ctx context.Context, remotes []string, ver int64, t *Table, fromNs int64, body []byte) (tables []string, failCount int, firstErr error) {
+	if len(remotes) == 0 {
+		return nil, 0, nil
+	}
+	names := make([]string, len(remotes))
+	errs := make([]error, len(remotes))
+	if len(remotes) == 1 {
+		name, err := sn.fetchRemote(ctx, remotes[0], ver, t, fromNs, body)
+		if err != nil {
+			return nil, 1, fmt.Errorf("remote hot %s from %s: %w", t.Name, remotes[0], err)
+		}
+		if name != "" {
+			tables = []string{name}
+		}
+		return tables, 0, nil
+	}
+	var wg sync.WaitGroup
+	wg.Add(len(remotes))
+	for i, base := range remotes {
+		go func(idx int, url string) {
+			defer wg.Done()
+			name, err := sn.fetchRemote(ctx, url, ver, t, fromNs, body)
+			if err != nil {
+				errs[idx] = fmt.Errorf("remote hot %s from %s: %w", t.Name, url, err)
+				return
+			}
+			names[idx] = name
+		}(i, base)
+	}
+	wg.Wait()
+	for i := range remotes {
+		if errs[i] != nil {
+			failCount++
+			if firstErr == nil {
+				firstErr = errs[i]
+			}
+			continue
+		}
+		if names[i] != "" {
+			tables = append(tables, names[i])
+		}
+	}
+	return tables, failCount, firstErr
+}
+
+func (sn *Snapshot) fetchRemote(ctx context.Context, base string, ver int64, t *Table, fromNs int64, body []byte) (string, error) {
 	if sn.s.hotReadTimeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, sn.s.hotReadTimeout)
 		defer cancel()
 	}
-	qv := url.Values{"table": {t.Name}, "version": {strconv.FormatInt(sn.Version, 10)}}
+	qv := url.Values{"table": {t.Name}, "version": {strconv.FormatInt(ver, 10)}}
 	if fromNs != math.MinInt64 {
 		qv.Set("from", strconv.FormatInt(fromNs, 10))
 	}
@@ -348,9 +440,12 @@ func (sn *Snapshot) fetchRemote(ctx context.Context, base string, t *Table, from
 		}
 	case http.StatusConflict:
 		return "", ErrHotGone
-	default:
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 		return "", fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(b)))
+	default:
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return "", fmt.Errorf("%w: %s: %s", errRemoteHotRefused, resp.Status, strings.TrimSpace(string(b)))
 	}
 	if ct := resp.Header.Get("Content-Type"); ct != "" && !strings.HasPrefix(ct, hotContentType) {
 		return "", fmt.Errorf("unsupported remote hot content type %q", ct)

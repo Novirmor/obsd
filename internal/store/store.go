@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/duckdb/duckdb-go/v2"
+	"github.com/redis/go-redis/v9"
 
 	"github.com/novirmor/obsd/internal/config"
 	"github.com/novirmor/obsd/internal/envvar"
@@ -81,12 +82,25 @@ type Store struct {
 	// flushed generations for hotGrace so a querier pinned to a slightly
 	// older lake version still finds them; droppedUpTo (under mu) is the
 	// newest flushedAt dropped, below which it can no longer answer.
-	hotGrace       time.Duration
-	hotReadTimeout time.Duration
-	droppedUpTo    int64
-	remotes        []string // querier: ingester base URLs
-	remoteHTTP     *http.Client
-	remoteSeq      atomic.Int64
+	hotGrace        time.Duration
+	hotReadTimeout  time.Duration
+	hotReadWait     time.Duration
+	hotReadStrict   bool
+	droppedUpTo     int64
+	remotes         []string // querier: ingester base URLs
+	remoteHTTP      *http.Client
+	remoteSeq       atomic.Int64
+	hotReadRetries  atomic.Int64
+	hotReadPartial  atomic.Int64
+	walBackend      string
+	walWaitReplicas int
+	walTakeoverOK   atomic.Int64
+	walTakeoverErr  atomic.Int64
+	walTakeoverRows map[string]*atomic.Int64
+	walClientMu     sync.Mutex
+	walClient       redis.UniversalClient
+	takeoverStop    chan struct{}
+	takeoverDone    chan struct{}
 
 	flushMu        sync.Mutex // one flush at a time
 	flushConflicts atomic.Int64
@@ -148,7 +162,7 @@ type signalBuf struct {
 	scratch       []driver.Value
 	failed        error // sticky: an appender flush failed
 
-	wal   *walWriter // nil without a WAL
+	wal   walSink // nil without a WAL
 	walCh chan walJob
 	// recPool recycles record buffers between appendGroup and the syncer.
 	recPool chan []byte
@@ -274,6 +288,18 @@ func newStoreSkeleton(cfg *config.Config, log *slog.Logger) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	hotReadWait, err := envvar.Duration("OBSD_HOT_READ_WAIT", 3*time.Second, 0, true)
+	if err != nil {
+		return nil, err
+	}
+	hotStrictMode, err := envvar.Enum("OBSD_HOT_READ_STRICT", "off", "on", "off")
+	if err != nil {
+		return nil, err
+	}
+	walWaitReplicas, err := envvar.Int("OBSD_WAL_REDIS_WAIT_REPLICAS", 0, 0)
+	if err != nil {
+		return nil, err
+	}
 	flushRows, err := envvar.Int("OBSD_APPEND_FLUSH_ROWS", 64<<10, 1)
 	if err != nil {
 		return nil, err
@@ -299,7 +325,12 @@ func newStoreSkeleton(cfg *config.Config, log *slog.Logger) (*Store, error) {
 		signals: map[string]*signalBuf{}, series: newSeriesIndex(),
 		appendLag: appendLag, hotMax: hotMax, walReplay: map[string][3]int64{},
 		backlogMax: backlogMax, appendFlushRows: flushRows,
-		hotReadTimeout: hotReadTimeout, remoteHTTP: newRemoteHTTPClient(),
+		hotReadTimeout: hotReadTimeout, hotReadWait: hotReadWait,
+		hotReadStrict: hotStrictMode == "on", walWaitReplicas: int(walWaitReplicas),
+		walTakeoverRows: map[string]*atomic.Int64{
+			SignalMetrics: {}, SignalLogs: {}, SignalTraces: {},
+		},
+		remoteHTTP:  newRemoteHTTPClient(),
 		leaseNodeID: nodeID, advertiseURL: advertiseURL,
 		leaseHeartbeat: leaseHeartbeat, leaseTTL: leaseTTL,
 	}
@@ -340,6 +371,7 @@ func (s *Store) initWALOptions() error {
 	if s.walOpts, err = walOptionsFromEnv(s.cfg); err != nil {
 		return err
 	}
+	s.walBackend = s.walOpts.backend
 	if s.walOpts.dir == "" {
 		if s.cfg.HasRole("ingest") {
 			s.log.Warn("no write-ahead log: acknowledged writes are lost on a crash before the next flush (set OBSD_WAL_DIR)")
@@ -441,13 +473,14 @@ func (s *Store) Close(ctx context.Context) error {
 			}
 			if sb.cur.rows == 0 { // the final flush took everything else
 				for _, seg := range sb.cur.walSegs {
-					os.Remove(sb.wal.path(seg))
+					_ = sb.wal.removeSegment(seg)
 				}
 			}
 		}
 		sb.conn.Close()
 		sb.mu.Unlock()
 	}
+	s.stopTakeover()
 	s.releaseMaintLease(ctx)
 	s.stopCluster(ctx, err == nil)
 	s.stopHistSync()

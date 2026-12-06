@@ -117,7 +117,12 @@ func (s *Server) enableResultsCache(ctx context.Context) error {
 		return s.PromQL.EnableResultsCache()
 	}
 	addr := os.Getenv("OBSD_REDIS_ADDR")
+	walAddr := os.Getenv("OBSD_WAL_REDIS_ADDR")
 	if addr == "" {
+		if ingestRole && walAddr != "" {
+			wc := redis.NewClient(&redis.Options{Addr: walAddr, DialTimeout: 2 * time.Second, ReadTimeout: time.Second, WriteTimeout: time.Second})
+			return s.Store.EnableRedisWAL(ctx, wc)
+		}
 		return nil
 	}
 	c := redis.NewClient(&redis.Options{Addr: addr, DialTimeout: 2 * time.Second, ReadTimeout: time.Second, WriteTimeout: time.Second})
@@ -127,6 +132,15 @@ func (s *Server) enableResultsCache(ctx context.Context) error {
 	s.Store.EnableRedisHistSync(c)
 	if s.cfg.HasRole("compact") {
 		s.Store.EnableRedisMaintenanceLease(c)
+	}
+	if ingestRole {
+		wc := c
+		if walAddr != "" && walAddr != addr {
+			wc = redis.NewClient(&redis.Options{Addr: walAddr, DialTimeout: 2 * time.Second, ReadTimeout: time.Second, WriteTimeout: time.Second})
+		}
+		if err := s.Store.EnableRedisWAL(ctx, wc); err != nil {
+			return err
+		}
 	}
 	if queryRole {
 		s.log.Info("results cache", "backend", "redis", "addr", addr)

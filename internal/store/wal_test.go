@@ -104,9 +104,11 @@ func crash(t *testing.T, s *Store) {
 		}
 		close(sb.walCh)
 		<-sb.walEnd
-		sb.wal.stopSync() // no final fsync: what the kernel has is what survives
-		if sb.wal.f != nil {
-			sb.wal.f.Close()
+		if lw, ok := sb.wal.(*walWriter); ok {
+			lw.stopSync() // no final fsync: what the kernel has is what survives
+			if lw.f != nil {
+				lw.f.Close()
+			}
 		}
 		sb.conn.Close()
 		sb.mu.Unlock()
@@ -254,7 +256,7 @@ func TestWALTornTail(t *testing.T) {
 	for i := range 2 {
 		walWrite(t, s, i)
 	}
-	seg := s.signals[SignalMetrics].wal.seg
+	seg := s.signals[SignalMetrics].wal.(*walWriter).seg
 	crash(t, s)
 	p := filepath.Join(dir, "wal", SignalMetrics, seg+".wal")
 	f, err := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0)
@@ -313,8 +315,9 @@ func TestWALWriteDoesNotWaitForFsync(t *testing.T) {
 	s := walStore(t, dir)
 	defer s.Close(context.Background())
 	sb := s.signals[SignalLogs]
-	sb.wal.syncMu.Lock()
-	defer sb.wal.syncMu.Unlock()
+	lw := sb.wal.(*walWriter)
+	lw.syncMu.Lock()
+	defer lw.syncMu.Unlock()
 
 	done := make(chan error, 1)
 	go func() {

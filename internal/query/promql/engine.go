@@ -51,11 +51,12 @@ const (
 )
 
 type Result struct {
-	Type   string
-	Series []Series
-	Scalar Point
-	String string
-	SQL    string // generated SQL, for debugging
+	Type     string
+	Series   []Series
+	Scalar   Point
+	String   string
+	SQL      string   // generated SQL, for debugging
+	Warnings []string // non-fatal query warnings (e.g. partial hot read)
 }
 
 type Options struct {
@@ -151,7 +152,7 @@ func (e *Engine) Range(ctx context.Context, tenant, q string, start, end time.Ti
 	return e.exec(ctx, tenant, q, s, en, st, false)
 }
 
-func (e *Engine) exec(ctx context.Context, tenant, q string, start, end, step int64, instant bool) (*Result, error) {
+func (e *Engine) exec(ctx context.Context, tenant, q string, start, end, step int64, instant bool) (res *Result, err error) {
 	expr, err := e.Parse(q)
 	if err != nil {
 		return nil, err
@@ -172,6 +173,11 @@ func (e *Engine) exec(ctx context.Context, tenant, q string, start, end, step in
 		return nil, &QueryError{ErrExecution, err}
 	}
 	defer sn.Release()
+	defer func() {
+		if res != nil && err == nil {
+			res.Warnings = sn.Warnings()
+		}
+	}()
 
 	// Histogram queries use Prometheus' engine (D2); every other query keeps
 	// the SQL path below.
@@ -226,7 +232,7 @@ func (e *Engine) exec(ctx context.Context, tenant, q string, start, end, step in
 		return e.runScalar(ctx, c, r, tm, instant)
 	}
 	sqlText := c.sql(sqlb.Fmt("SELECT map_keys(labels), map_values(labels), t, v FROM %s ORDER BY t", r.cte))
-	res, err := e.collect(ctx, sqlText, true)
+	res, err = e.collect(ctx, sqlText, true)
 	if err != nil {
 		return nil, err
 	}

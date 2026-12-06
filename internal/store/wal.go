@@ -45,13 +45,26 @@ var castagnoli = crc32.MakeTable(crc32.Castagnoli)
 // as a torn tail, so one that was written could never be read back.
 var walMaxRecord = 256 << 20 // a variable for tests
 
+// walSink is the persistence backend for hot-buffer write-ahead segments.
+// Local disk uses *walWriter; split Valkey WAL uses *redisWALWriter.
+type walSink interface {
+	start() (string, error)
+	write(payloads [][]byte) error
+	failure() error
+	fail(err error)
+	startSync()
+	close() error
+	removeSegment(seg string) error
+}
+
 // walOptions come from the environment; a config field would change the
 // -print-config output.
 // The WAL is on by default for processes with the ingest role (see
-// walDefaultDir); OBSD_WAL_DIR=off turns it off.
+// walDefaultDir); OBSD_WAL_DIR=off or OBSD_WAL_BACKEND=off turns it off.
 type walOptions struct {
-	dir  string // empty: no WAL
-	sync walSync
+	dir     string // empty: no local WAL
+	sync    walSync
+	backend string
 }
 
 type walSync int
@@ -66,9 +79,13 @@ const (
 const walSyncEvery = 10 * time.Millisecond
 
 func walOptionsFromEnv(cfg *config.Config) (walOptions, error) {
-	o := walOptions{dir: os.Getenv("OBSD_WAL_DIR")}
+	backend, err := envvar.Enum("OBSD_WAL_BACKEND", "auto", "auto", "local", "redis", "off")
+	if err != nil {
+		return walOptions{}, err
+	}
+	o := walOptions{dir: os.Getenv("OBSD_WAL_DIR"), backend: backend}
 	switch {
-	case o.dir == "off":
+	case o.dir == "off" || backend == "off":
 		o.dir = ""
 	case o.dir == "" && cfg.HasRole("ingest"):
 		o.dir = walDefaultDir(cfg)
@@ -343,6 +360,14 @@ func (w *walWriter) startSync() {
 }
 
 func (w *walWriter) path(seg string) string { return filepath.Join(w.dir, seg+".wal") }
+
+func (w *walWriter) removeSegment(seg string) error {
+	err := os.Remove(w.path(seg))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
 
 // start opens a new, empty segment and returns its id.
 func (w *walWriter) start() (string, error) {

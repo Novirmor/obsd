@@ -25,7 +25,11 @@ func (s *Store) recoverWAL(ctx context.Context) error {
 
 func (s *Store) recoverSignalWAL(sig string, done map[string]bool) error {
 	sb := s.signals[sig]
-	segs, err := listSegments(sb.wal.dir)
+	lw, ok := sb.wal.(*walWriter)
+	if !ok {
+		return nil
+	}
+	segs, err := listSegments(lw.dir)
 	if err != nil {
 		return fmt.Errorf("wal: %w", err)
 	}
@@ -36,7 +40,7 @@ func (s *Store) recoverSignalWAL(sig string, done map[string]bool) error {
 	g := sb.cur
 	var replayed, torn int64
 	for _, seg := range segs {
-		rows, skipped, err := s.replayWALSegment(sb, g, tables, seg, done)
+		rows, skipped, err := s.replayWALSegment(sb, lw, g, tables, seg, done)
 		if err != nil {
 			return err
 		}
@@ -51,7 +55,7 @@ func (s *Store) recoverSignalWAL(sig string, done map[string]bool) error {
 	if err := s.flushAppenders(sb); err != nil {
 		return err
 	}
-	seg, err := sb.wal.start()
+	seg, err := lw.start()
 	if err != nil {
 		return err
 	}
@@ -59,8 +63,8 @@ func (s *Store) recoverSignalWAL(sig string, done map[string]bool) error {
 	return nil
 }
 
-func (s *Store) replayWALSegment(sb *signalBuf, g *gen, tables map[string]*Table, seg string, done map[string]bool) (int64, int64, error) {
-	path := sb.wal.path(seg)
+func (s *Store) replayWALSegment(sb *signalBuf, lw *walWriter, g *gen, tables map[string]*Table, seg string, done map[string]bool) (int64, int64, error) {
+	path := lw.path(seg)
 	if done[seg] {
 		if err := os.Remove(path); err != nil {
 			return 0, 0, fmt.Errorf("wal: %w", err)

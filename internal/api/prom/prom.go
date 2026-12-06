@@ -41,6 +41,10 @@ func ok(w http.ResponseWriter, data any) {
 	apiutil.WriteJSON(w, http.StatusOK, response{Status: "success", Data: data})
 }
 
+func okWithWarnings(w http.ResponseWriter, data any, warnings []string) {
+	apiutil.WriteJSON(w, http.StatusOK, response{Status: "success", Data: data, Warnings: warnings})
+}
+
 func fail(w http.ResponseWriter, err error) {
 	code, typ := http.StatusInternalServerError, "internal"
 	switch {
@@ -121,7 +125,7 @@ func (a *API) query(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	ok(w, encodeResult(res))
+	okWithWarnings(w, encodeResult(res), res.Warnings)
 }
 
 func (a *API) queryRange(w http.ResponseWriter, r *http.Request) {
@@ -149,7 +153,7 @@ func (a *API) queryRange(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	ok(w, encodeResult(res))
+	okWithWarnings(w, encodeResult(res), res.Warnings)
 }
 
 type sample struct {

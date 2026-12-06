@@ -11,8 +11,6 @@ import (
 	"errors"
 	"fmt"
 	mrand "math/rand/v2"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -427,10 +425,14 @@ func (s *Store) setUnresolved(token string, pre int64, n int) {
 
 func (s *Store) cleanupFlushedWAL(gens []*gen) {
 	// The catalog now names these segments; replay would skip them, so a
-	// removal that fails or never happens only costs disk until restart.
+	// removal that fails or never happens only costs disk/memory until restart.
 	for _, g := range gens {
+		sb := s.signals[g.signal]
+		if sb == nil || sb.wal == nil {
+			continue
+		}
 		for _, seg := range g.walSegs {
-			if err := os.Remove(filepath.Join(s.walOpts.dir, g.signal, seg+".wal")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			if err := sb.wal.removeSegment(seg); err != nil {
 				s.log.Warn("remove wal segment", "signal", g.signal, "segment", seg, "err", err)
 			}
 		}

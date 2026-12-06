@@ -1,0 +1,212 @@
+package store
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"hash/crc32"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/klauspost/compress/s2"
+	"github.com/redis/go-redis/v9"
+)
+
+// Shared Valkey write-ahead log for split ingesters.
+//
+// Each batch record is S2-compressed, checksummed with CRC-32C, and appended to
+// obsd:wal:<node>:<signal>:<seg> (tracked in obsd:wal:<node>:segs). Keys carry
+// no EXPIRE TTL so volatile-lru cache eviction never drops uncommitted records.
+// Once a DuckLake flush commits the segment, removeSegment deletes the list.
+
+const (
+	redisWALCodecS2 byte = 1
+	redisWALHeader       = 1 + 4 + 4
+	redisWALTimeout      = 2 * time.Second
+)
+
+func redisWALSegsKey(node string) string {
+	return "obsd:wal:" + node + ":segs"
+}
+
+func redisWALSegKey(node, signal, seg string) string {
+	return "obsd:wal:" + node + ":" + signal + ":" + seg
+}
+
+func redisWALMember(signal, seg string) string {
+	return signal + ":" + seg
+}
+
+func encodeRedisWALFrame(payload []byte) []byte {
+	comp := s2.Encode(nil, payload)
+	out := make([]byte, redisWALHeader+len(comp))
+	out[0] = redisWALCodecS2
+	binary.LittleEndian.PutUint32(out[1:5], uint32(len(comp)))
+	binary.LittleEndian.PutUint32(out[5:9], crc32.Checksum(comp, castagnoli))
+	copy(out[9:], comp)
+	return out
+}
+
+func decodeRedisWALFrame(frame []byte, tables map[string]*Table) ([]*Batch, error) {
+	if len(frame) < redisWALHeader {
+		return nil, fmt.Errorf("short redis wal frame (%d bytes)", len(frame))
+	}
+	if frame[0] != redisWALCodecS2 {
+		return nil, fmt.Errorf("unsupported redis wal codec %d", frame[0])
+	}
+	n := binary.LittleEndian.Uint32(frame[1:5])
+	if int(n) > walMaxRecord || len(frame) != redisWALHeader+int(n) {
+		return nil, fmt.Errorf("invalid redis wal frame length %d (have %d)", n, len(frame)-redisWALHeader)
+	}
+	comp := frame[redisWALHeader:]
+	if crc32.Checksum(comp, castagnoli) != binary.LittleEndian.Uint32(frame[5:9]) {
+		return nil, errors.New("redis wal frame checksum mismatch")
+	}
+	raw, err := s2.Decode(nil, comp)
+	if err != nil {
+		return nil, fmt.Errorf("s2 decode: %w", err)
+	}
+	return decodeBatches(raw, tables)
+}
+
+type redisWALWriter struct {
+	c            redis.UniversalClient
+	node         string
+	signal       string
+	waitReplicas int
+
+	mu     sync.Mutex
+	seg    string
+	last   int64
+	broken atomic.Pointer[walFailure]
+}
+
+func newRedisWALWriter(c redis.UniversalClient, node, signal string, waitReplicas int) *redisWALWriter {
+	return &redisWALWriter{
+		c:            c,
+		node:         node,
+		signal:       signal,
+		waitReplicas: waitReplicas,
+	}
+}
+
+func (w *redisWALWriter) failure() error {
+	if p := w.broken.Load(); p != nil {
+		return p.err
+	}
+	return nil
+}
+
+func (w *redisWALWriter) fail(err error) {
+	w.broken.CompareAndSwap(nil, &walFailure{err: err})
+}
+
+func (w *redisWALWriter) startSync() {}
+
+func (w *redisWALWriter) close() error { return nil }
+
+func (w *redisWALWriter) start() (string, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	id := max(time.Now().UnixNano(), w.last+1)
+	w.last = id
+	w.seg = fmt.Sprintf("%016x", id)
+	return w.seg, nil
+}
+
+func (w *redisWALWriter) write(payloads [][]byte) error {
+	if len(payloads) == 0 {
+		return nil
+	}
+	w.mu.Lock()
+	seg := w.seg
+	w.mu.Unlock()
+	if seg == "" {
+		return errors.New("redis wal: no active segment")
+	}
+	frames := make([]any, len(payloads))
+	for i, p := range payloads {
+		frames[i] = encodeRedisWALFrame(p)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), redisWALTimeout)
+	defer cancel()
+	pipe := w.c.Pipeline()
+	pipe.SAdd(ctx, redisWALSegsKey(w.node), redisWALMember(w.signal, seg))
+	pipe.RPush(ctx, redisWALSegKey(w.node, w.signal, seg), frames...)
+	var waitCmd *redis.Cmd
+	if w.waitReplicas > 0 {
+		waitCmd = pipe.Do(ctx, "WAIT", w.waitReplicas, 1000)
+	}
+	if _, err := pipe.Exec(ctx); err != nil {
+		return fmt.Errorf("redis wal write: %w", err)
+	}
+	if waitCmd != nil {
+		acked, err := waitCmd.Int64()
+		if err != nil || acked < int64(w.waitReplicas) {
+			return fmt.Errorf("redis wal wait: %d/%d replicas acknowledged (err=%v)", acked, w.waitReplicas, err)
+		}
+	}
+	return nil
+}
+
+func (w *redisWALWriter) removeSegment(seg string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), redisWALTimeout)
+	defer cancel()
+	pipe := w.c.Pipeline()
+	pipe.Del(ctx, redisWALSegKey(w.node, w.signal, seg))
+	pipe.SRem(ctx, redisWALSegsKey(w.node), redisWALMember(w.signal, seg))
+	_, err := pipe.Exec(ctx)
+	return err
+}
+
+// EnableRedisWAL switches ingest write-ahead logging to Valkey (when enabled by
+// OBSD_WAL_BACKEND) and starts the background orphan WAL takeover watcher.
+func (s *Store) EnableRedisWAL(ctx context.Context, c redis.UniversalClient) error {
+	if !s.cfg.HasRole("ingest") {
+		return nil
+	}
+	switch s.walBackend {
+	case "off", "local":
+		return nil
+	case "auto":
+		if s.cfg.Storage.Catalog.Type != "postgres" {
+			return nil
+		}
+	}
+	s.walNode = s.leaseNodeID
+	for _, sig := range []string{SignalMetrics, SignalLogs, SignalTraces} {
+		sb := s.signals[sig]
+		if sb == nil {
+			continue
+		}
+		sb.mu.Lock()
+		hadWAL := sb.wal != nil
+		if hadWAL {
+			sb.walBarrier()
+			old := sb.wal
+			for _, seg := range sb.cur.walSegs {
+				_ = old.removeSegment(seg)
+			}
+			sb.cur.walSegs = nil
+			_ = old.close()
+		}
+		rw := newRedisWALWriter(c, s.walNode, sig, s.walWaitReplicas)
+		seg, err := rw.start()
+		if err != nil {
+			sb.mu.Unlock()
+			return err
+		}
+		sb.wal = rw
+		sb.cur.walSegs = append(sb.cur.walSegs, seg)
+		if !hadWAL {
+			sb.walCh, sb.walEnd, sb.recPool = make(chan walJob, 16), make(chan struct{}), make(chan []byte, 32)
+			go sb.syncLoop()
+		}
+		sb.mu.Unlock()
+	}
+	s.log.Info("write-ahead log", "backend", "redis", "node", s.walNode, "wait_replicas", s.walWaitReplicas)
+	s.startTakeoverLoop(c)
+	return nil
+}

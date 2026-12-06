@@ -265,6 +265,13 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 		map[string]int64{"hit": hits, "partial": partial, "miss": misses})
 	p.counter("obsd_query_hot_only_reads_total", "Query relations built from hot data alone (window newer than the lake).", s.Store.HotOnlyReads())
 	p.labelled("obsd_cluster_ingesters", "Ingester registrations observed in Valkey.", "gauge", "state", s.Store.ClusterIngesterCounts(r.Context()))
+	takeoverOK, takeoverErr, takeoverRows := s.Store.TakeoverStats()
+	p.labelled("obsd_wal_takeovers_total", "Orphan WAL takeover attempts by outcome.", "counter", "outcome",
+		map[string]int64{"ok": takeoverOK, "error": takeoverErr})
+	p.labelled("obsd_wal_takeover_rows_total", "Rows recovered by orphan WAL takeovers, by signal.", "counter", "signal", takeoverRows)
+	hotRetries, hotPartial := s.Store.HotReadStats()
+	p.counter("obsd_hot_read_retries_total", "Remote hot-read retries triggered while waiting for orphan WAL takeover.", hotRetries)
+	p.counter("obsd_hot_read_partial_total", "Remote hot reads that fell back to partial results after timeout.", hotPartial)
 	writeRuntimeMetrics(&p.b)
 	s.writeDuckDBMemory(r.Context(), &p.b)
 	p.header("obsd_build_info", "Build information.", "gauge")

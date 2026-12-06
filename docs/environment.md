@@ -13,7 +13,10 @@ prefixes. These are existing interfaces, not interchangeable aliases.
 
 | Variable | Default | Meaning |
 |:---|:---|:---|
+| `OBSD_WAL_BACKEND` | `auto` | `auto`: use Valkey shared WAL when `OBSD_WAL_REDIS_ADDR` or `OBSD_REDIS_ADDR` is configured for an ingester, otherwise local files (or off when `OBSD_WAL_DIR=off`). `local`: always use local WAL files. `redis`: require Valkey shared WAL (fail startup if unreachable). `off`: disable WAL. |
 | `OBSD_WAL_DIR` | `<catalog dsn>.obsd-wal` for a file catalog; beside the DuckDB temp directory for postgres; otherwise off | Write-ahead log directory, one log per signal. `off` disables the WAL: ACKed hot data can be lost on a crash. An explicit directory enables the WAL even without the `ingest` role. |
+| `OBSD_WAL_REDIS_ADDR` | unset (falls back to `OBSD_REDIS_ADDR`) | Dedicated Valkey/Redis `host:port` for the shared ingester WAL (no-TTL keys, `noeviction` policy recommended). |
+| `OBSD_WAL_REDIS_WAIT_REPLICAS` | `0` | Ingester only: if `> 0`, run Valkey `WAIT <n> 1000` after each WAL segment write to wait for synchronous replica acknowledgement before ACKing writes. |
 | `OBSD_WAL_SYNC` | `batch` | `batch`: ACK follows the write, not fsync; both implementations attempt periodic sync at roughly 10 ms intervals, including under sustained traffic. Scheduling and disk latency mean this is not a hard deadline. OS crash or power loss can lose ACKed writes. `always`: fsync before ACK. `off`: no periodic fsync. All modes depend on WAL storage surviving restart. |
 | `OBSD_APPEND_LAG` | `50ms` | Target delay before buffered ACKed rows are made visible. Scheduling and load can delay the background pass; rows can also become visible on read, past `OBSD_APPEND_FLUSH_ROWS`, and at rotation. |
 | `OBSD_APPEND_FLUSH_ROWS` | `65536` | Rows buffered per signal before the appenders flush (at least 1). A smaller value saves little memory and costs log ingest (measured in the November 2026 rounds). |
@@ -42,6 +45,8 @@ prefixes. These are existing interfaces, not interchangeable aliases.
 | `OBSD_LEASE_TTL` | `2s` | Cluster lease expiration window without a heartbeat before an ingester is classified as orphaned (`>= 300ms` and `>= 3 * OBSD_LEASE_HEARTBEAT`, whole milliseconds). |
 | `OBSD_HOT_GRACE` | `5s` | Ingester only: how long flushed generations stay readable for queriers that pinned an older lake version. A querier older than that gets a 409 and retries on a newer snapshot. |
 | `OBSD_HOT_READ_TIMEOUT` | `2s` | Querier only: per-ingester HTTP timeout for `POST /internal/v1/hot` when reading unflushed hot data in parallel (`>= 1ms`, whole milliseconds). |
+| `OBSD_HOT_READ_WAIT` | `3s` | Querier only: total budget to wait and retry (exponential backoff) when an ingester is unreachable or `orphaned` while another ingester takes over its Valkey WAL (`0` disables wait-and-retry, whole milliseconds). |
+| `OBSD_HOT_READ_STRICT` | `off` | Querier only: `on` fails the query if any ingester's hot buffer remains unreachable after `OBSD_HOT_READ_WAIT`; `off` returns partial results with a warning in the API response. |
 
 ## Server
 
@@ -72,17 +77,17 @@ Every `OBSD_*` server variable is read at start-up, for every role, by
 the process with one message form: `OBSD_NAME="value": want …`.
 
 - `OBSD_APPEND_LAG`, `OBSD_HOT_GRACE`, `OBSD_HOT_READ_TIMEOUT`,
-  `OBSD_LEASE_HEARTBEAT`, `OBSD_LEASE_TTL` and `OBSD_RESULTS_CACHE_LATE`
-  take Go durations in whole milliseconds (`OBSD_HOT_READ_TIMEOUT` and
-  `OBSD_RESULTS_CACHE_LATE` at least `1ms`, `OBSD_LEASE_HEARTBEAT` at least
-  `100ms`, `OBSD_LEASE_TTL >= 3 * OBSD_LEASE_HEARTBEAT`).
+  `OBSD_HOT_READ_WAIT`, `OBSD_LEASE_HEARTBEAT`, `OBSD_LEASE_TTL` and
+  `OBSD_RESULTS_CACHE_LATE` take Go durations in whole milliseconds
+  (`OBSD_HOT_READ_TIMEOUT` and `OBSD_RESULTS_CACHE_LATE` at least `1ms`,
+  `OBSD_LEASE_HEARTBEAT` at least `100ms`, `OBSD_LEASE_TTL >= 3 * OBSD_LEASE_HEARTBEAT`).
   The accepted forms are in `test/fixtures/runtime-duration.txt` and
   `test/fixtures/cache-options.txt`.
 - Byte sizes (`OBSD_*_HOT_MAX_BYTES`, `OBSD_HOT_BACKLOG_MAX_BYTES`) take a
   count or a unit, as in the config file (`64MB`).
   `OBSD_RESULTS_CACHE_BYTES` takes a plain count.
-- Choices (`OBSD_WAL_SYNC`, `OBSD_OTLP_EXP_HISTOGRAMS`, `OBSD_DUCKSTREAM`)
-  accept only their listed values.
+- Choices (`OBSD_WAL_BACKEND`, `OBSD_WAL_SYNC`, `OBSD_OTLP_EXP_HISTOGRAMS`,
+  `OBSD_DUCKSTREAM`, `OBSD_HOT_READ_STRICT`) accept only their listed values.
 - **Set the same `OBSD_RESULTS_CACHE_LATE` on every ingester and
   querier.** Validation cannot detect differences across processes, and
   mismatched values can make shared cached results stale.

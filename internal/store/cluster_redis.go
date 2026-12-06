@@ -74,6 +74,40 @@ local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
 local all = redis.call('HGETALL', KEYS[1])
 return {now, all}`)
 
+var clusterClaimOrphanScript = redis.NewScript(`
+local t = redis.call('TIME')
+local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+local ttl = tonumber(ARGV[2])
+local hold = tonumber(ARGV[3])
+local all = redis.call('HGETALL', KEYS[1])
+for i = 1, #all, 2 do
+  local id = all[i]
+  local obj = cjson.decode(all[i+1])
+  if id ~= ARGV[1] and (now - tonumber(obj.beat_ms or 0) > ttl) then
+    local until_ms = tonumber(obj.takeover_until_ms or 0)
+    if until_ms == 0 or now >= until_ms then
+      local epoch = tonumber(obj.epoch or 0) + 1
+      obj.epoch = epoch
+      obj.owner = ARGV[1]
+      obj.takeover_until_ms = now + hold
+      redis.call('HSET', KEYS[1], id, cjson.encode(obj))
+      return {id, tostring(epoch)}
+    end
+  end
+end
+return {}`)
+
+var clusterFinishTakeoverScript = redis.NewScript(`
+local cur = redis.call('HGET', KEYS[1], ARGV[1])
+if not cur then
+  return 0
+end
+local obj = cjson.decode(cur)
+if obj.owner == ARGV[2] and tonumber(obj.epoch or 0) == tonumber(ARGV[3]) then
+  return redis.call('HDEL', KEYS[1], ARGV[1])
+end
+return 0`)
+
 type redisCluster struct {
 	c         redis.UniversalClient
 	nodeID    string
@@ -260,6 +294,27 @@ func (rc *redisCluster) discover(ctx context.Context) (urls []string, hasOrphane
 	rc.discValid = true
 	rc.discMu.Unlock()
 	return urls, hasOrphaned, nil
+}
+
+func (rc *redisCluster) claimOrphan(ctx context.Context, hold time.Duration) (deadNode string, epoch int64, ok bool, err error) {
+	raw, err := clusterClaimOrphanScript.Run(ctx, rc.c, []string{redisIngestersKey}, rc.nodeID, rc.leaseTTL.Milliseconds(), hold.Milliseconds()).Result()
+	if err != nil {
+		return "", 0, false, err
+	}
+	pair, okPair := raw.([]any)
+	if !okPair || len(pair) != 2 {
+		return "", 0, false, nil
+	}
+	deadNode, _ = pair[0].(string)
+	epoch, err = anyToInt64(pair[1])
+	if err != nil || deadNode == "" {
+		return "", 0, false, err
+	}
+	return deadNode, epoch, true, nil
+}
+
+func (rc *redisCluster) finishTakeover(ctx context.Context, deadNode string, epoch int64) error {
+	return clusterFinishTakeoverScript.Run(ctx, rc.c, []string{redisIngestersKey}, deadNode, rc.nodeID, epoch).Err()
 }
 
 // EnableRedisCluster attaches Valkey cluster discovery and, on ingest nodes with
