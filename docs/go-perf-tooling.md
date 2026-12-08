@@ -183,6 +183,29 @@ python3 test/perf/profile.py --addr http://127.0.0.1:6060 --name vps-mixed
 `test/perf/pproftarget` is a 30-line pprof server used to test the script
 without the stack.
 
+### Interactive Flame Graphs, Bundle Analysis & Differential Profiles
+
+`test/perf/flamegraph.py` and `test/perf/analyze.py` generate self-contained
+interactive SVG+HTML flame graphs (with subsystem coloring, search, click-to-zoom,
+and Flame/Icicle toggle) without Graphviz or external CDNs:
+
+```bash
+# Capture a bundle and immediately build the HTML dashboard + flame graphs
+uv run --no-project python test/perf/profile.py --name mixed --analyze
+
+# Analyze an existing profile bundle (writes index.html, *.html, *.folded, summary.md)
+task perf:analyze DIR=bench/profiles/mixed
+
+# Differential flame graphs comparing two bundles (red = regression, blue = improvement)
+task perf:diff-profile OLD=bench/profiles/base NEW=bench/profiles/new
+
+# Render a single .pprof or .folded file
+task perf:flame -- --in bench/profiles/mixed/cpu.pprof --out bench/profiles/mixed/cpu.html
+
+# One-shot Go microbenchmark with CPU/mem/mutex/block profiles + flame graphs
+task perf:bench-flame PKG=./internal/store BENCH=BenchmarkAppend
+```
+
 ### Read profiles
 
 `go tool pprof` (flags verified against the pinned toolchain):
