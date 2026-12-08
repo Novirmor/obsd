@@ -4,14 +4,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 
 	"github.com/klauspost/compress/snappy"
 	"github.com/prometheus/prometheus/model/histogram"
 	"github.com/prometheus/prometheus/model/value"
 	"github.com/prometheus/prometheus/prompb"
 
-	"github.com/novirmor/obsd/internal/model"
 	"github.com/novirmor/obsd/internal/store"
 )
 
@@ -24,10 +22,12 @@ import (
 // written. The number of rejected histogram samples is returned so the caller
 // can add it to the rejected counter.
 func DecodeRemoteWrite(r *http.Request, maxBytes int64) (series []Series, meta []Metadata, size, rejected int, err error) {
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBytes+1))
-	if err != nil {
+	rawBuf := getRawBuf(r.ContentLength)
+	defer putRawBuf(rawBuf)
+	if _, err := io.Copy(rawBuf, io.LimitReader(r.Body, maxBytes+1)); err != nil {
 		return nil, nil, 0, 0, err
 	}
+	raw := rawBuf.Bytes()
 	if int64(len(raw)) > maxBytes {
 		return nil, nil, 0, 0, fmt.Errorf("request body larger than %d bytes", maxBytes)
 	}
@@ -36,53 +36,19 @@ func DecodeRemoteWrite(r *http.Request, maxBytes int64) (series []Series, meta [
 		if err := checkSnappyLen(raw, maxBytes); err != nil {
 			return nil, nil, 0, 0, err
 		}
-		if buf, err = snappy.Decode(nil, raw); err != nil {
+		decPtr := getSnappyBuf()
+		defer putSnappyBuf(decPtr)
+		dec, err := snappy.Decode(*decPtr, raw)
+		if err != nil {
 			return nil, nil, 0, 0, fmt.Errorf("snappy: %w", err)
 		}
+		*decPtr = dec
+		buf = dec
 	}
 	if IsRemoteWriteV2(r) {
 		return decodeRemoteWriteV2(buf, len(raw))
 	}
-	var req prompb.WriteRequest
-	if err := req.Unmarshal(buf); err != nil {
-		return nil, nil, 0, 0, fmt.Errorf("protobuf: %w", err)
-	}
-	series = make([]Series, 0, len(req.Timeseries))
-	var badSeries string
-	var badErr error
-	for _, ts := range req.Timeseries {
-		ls := make(model.Labels, len(ts.Labels))
-		for i, l := range ts.Labels {
-			ls[i] = model.Label{Name: l.Name, Value: l.Value}
-		}
-		smps := make([]Sample, len(ts.Samples))
-		for i, s := range ts.Samples {
-			smps[i] = Sample{T: s.Timestamp, V: s.Value, Stale: value.IsStaleNaN(s.Value)}
-		}
-		hs := make([]HistogramSample, 0, len(ts.Histograms))
-		for i := range ts.Histograms {
-			hp := &ts.Histograms[i]
-			h, err := RemoteHistogram(hp)
-			if err != nil {
-				// Keep checking the rest so the counter covers the request;
-				// the whole request is rejected below.
-				rejected++
-				if badErr == nil {
-					badSeries, badErr = ls.Normalize().String(), fmt.Errorf("histogram at %d: %w", hp.Timestamp, err)
-				}
-				continue
-			}
-			hs = append(hs, h)
-		}
-		series = append(series, Series{Labels: ls, Samples: smps, Histograms: hs})
-	}
-	if badErr != nil {
-		return nil, nil, 0, rejected, fmt.Errorf("series %s has an invalid native histogram: %w", badSeries, badErr)
-	}
-	for _, m := range req.Metadata {
-		meta = append(meta, Metadata{Metric: m.MetricFamilyName, Type: strings.ToLower(m.Type.String()), Unit: m.Unit, Help: m.Help})
-	}
-	return series, meta, len(raw), 0, nil
+	return decodeRemoteWriteV1(buf, len(raw))
 }
 
 func spansOf(in []histogram.Span) []store.HistogramSpan {
