@@ -12,6 +12,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/apache/arrow-go/v18/arrow/array"
@@ -171,7 +172,7 @@ func scanGroupedRatePoints(ctx context.Context, conn *sql.Conn, q string, lo int
 				lastID, lastKnown, last = ks[i], true, nil
 				if _, ok := byID[lastID]; ok {
 					if last = points[lastID]; last == nil {
-						last = &seriesPoints{}
+						last = ps.newSeriesPoints()
 						points[lastID] = last
 					}
 				}
@@ -277,6 +278,9 @@ func (e *Engine) groupedRate(ctx context.Context, c *compiler, top parser.Expr, 
 	q := sqlb.Fmt(`SELECT series_id, epoch_ms(ts), value FROM %s WHERE %s AND value IS NOT NULL`, relation, where)
 	readStart := time.Now()
 	ps, points, streamed, scanTime, err := scanGroupedRatePoints(ctx, conn, q.String(), lo, idx.byID)
+	if ps != nil {
+		defer ps.release()
+	}
 	var transferTime, evalTime time.Duration
 	if err == nil {
 		transferTime = time.Since(readStart) - scanTime
@@ -375,11 +379,24 @@ func idList(byID map[uint64]*rateGroup) sqlb.SQL {
 // Blocks are cut from larger slabs, so a series wastes at most part of
 // its last block.
 type pointStore struct {
-	base int64
-	slab []pointBlock
+	base   int64
+	slab   []pointBlock
+	slabs  []*[]pointBlock
+	spSlab []seriesPoints
 }
 
-const pointBlockLen = 256
+const (
+	pointBlockLen  = 256
+	pointSlabLen   = 64
+	maxPooledSlabs = 64
+)
+
+var pointSlabPool = sync.Pool{
+	New: func() any {
+		s := make([]pointBlock, pointSlabLen)
+		return &s
+	},
+}
 
 type pointBlock struct {
 	n int
@@ -392,13 +409,24 @@ type seriesPoints struct {
 	n      int
 }
 
+func (st *pointStore) newSeriesPoints() *seriesPoints {
+	if len(st.spSlab) == 0 {
+		st.spSlab = make([]seriesPoints, 64)
+	}
+	sp := &st.spSlab[0]
+	st.spSlab = st.spSlab[1:]
+	return sp
+}
+
 func (st *pointStore) add(sp *seriesPoints, t int64, v float64) {
 	var b *pointBlock
 	if k := len(sp.blocks); k > 0 && sp.blocks[k-1].n < pointBlockLen {
 		b = sp.blocks[k-1]
 	} else {
 		if len(st.slab) == 0 {
-			st.slab = make([]pointBlock, 64)
+			spPtr := pointSlabPool.Get().(*[]pointBlock)
+			st.slabs = append(st.slabs, spPtr)
+			st.slab = *spPtr
 		}
 		b, st.slab = &st.slab[0], st.slab[1:]
 		sp.blocks = append(sp.blocks, b)
@@ -406,6 +434,19 @@ func (st *pointStore) add(sp *seriesPoints, t int64, v float64) {
 	b.t[b.n], b.v[b.n] = uint32(t-st.base), v
 	b.n++
 	sp.n++
+}
+
+func (st *pointStore) release() {
+	n := min(len(st.slabs), maxPooledSlabs)
+	for _, spPtr := range st.slabs[:n] {
+		s := *spPtr
+		for i := range s {
+			s[i].n = 0
+		}
+		pointSlabPool.Put(spPtr)
+	}
+	st.slabs = nil
+	st.slab = nil
 }
 
 // decode appends sp's points, in arrival order, to dst.
