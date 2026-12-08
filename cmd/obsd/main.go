@@ -25,7 +25,8 @@ import (
 func main() {
 	cfgPath := flag.String("config", "", "path to config file (YAML)")
 	preset := flag.String("preset", "", "preset to use: small|medium|large (overrides the file)")
-	roles := flag.String("roles", "", "comma separated roles: ingest,query,compact (overrides the file)")
+	roles := flag.String("roles", "", "comma separated roles: ingest,query,compact,scrape,agent (overrides the file)")
+	scrapeCfg := flag.String("scrape-config", "", "path to Prometheus-compatible scrape/remote_write YAML config (overrides OBSD_SCRAPE_CONFIG)")
 	printCfg := flag.Bool("print-config", false, "print the effective configuration and exit")
 	version := flag.Bool("version", false, "print version and exit")
 	installExt := flag.String("install-extensions", "", "download the DuckDB extensions obsd needs into this directory and exit")
@@ -83,6 +84,9 @@ func main() {
 				log.Error("pprof server", "err", err)
 			}
 		}()
+	}
+	if *scrapeCfg != "" {
+		_ = os.Setenv("OBSD_SCRAPE_CONFIG", *scrapeCfg)
 	}
 	srv, err := server.New(ctx, cfg, log)
 	if err != nil {

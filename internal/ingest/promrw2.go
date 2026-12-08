@@ -108,7 +108,7 @@ func decodeRemoteWriteV2(buf []byte, rawSize int) (series []Series, meta []Metad
 		hs := make([]HistogramSample, 0, len(ts.Histograms))
 		for j := range ts.Histograms {
 			hp := &ts.Histograms[j]
-			h, err := floatHistogramSample(hp.Timestamp, hp.ToFloatHistogram())
+			h, err := FloatHistogramSample(hp.Timestamp, hp.ToFloatHistogram())
 			if err != nil {
 				rejected++
 				if badErr == nil {

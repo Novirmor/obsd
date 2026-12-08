@@ -27,6 +27,7 @@ type API struct {
 	Log       *slog.Logger
 	Retention time.Duration
 	Version   string
+	Targets   func() map[string]any
 }
 
 type response struct {
@@ -80,6 +81,10 @@ func (a *API) RegisterRead(mux *http.ServeMux, wrap func(http.Handler) http.Hand
 	h("/api/v1/rules", func(w http.ResponseWriter, r *http.Request) { ok(w, map[string]any{"groups": []any{}}) })
 	h("/api/v1/alerts", func(w http.ResponseWriter, r *http.Request) { ok(w, map[string]any{"alerts": []any{}}) })
 	h("/api/v1/targets", func(w http.ResponseWriter, r *http.Request) {
+		if a.Targets != nil {
+			ok(w, a.Targets())
+			return
+		}
 		ok(w, map[string]any{"activeTargets": []any{}, "droppedTargets": []any{}})
 	})
 	h("/api/v1/status/buildinfo", func(w http.ResponseWriter, r *http.Request) {

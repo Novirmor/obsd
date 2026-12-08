@@ -55,6 +55,7 @@ prefixes. These are existing interfaces, not interchangeable aliases.
 | Variable | Default | Meaning |
 |:---|:---|:---|
 | `OBSD_HTTP_READ_TIMEOUT` | `2m` | Time a client gets to send a whole HTTP request, body included, on every HTTP listener. It stops a client from holding a connection by sending a body slowly. `0` turns it off. Responses have no write timeout; `query.timeout` bounds query work. |
+| `OBSD_SCRAPE_CONFIG` | unset | Path to a Prometheus-compatible YAML file (`scrape_configs`, `remote_write`, `global`). Required for `-roles scrape` and `-roles agent`; optional on `ingest` nodes to enable embedded exporter scraping. |
 
 ## Diagnostics and experiments
 

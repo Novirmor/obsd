@@ -304,6 +304,16 @@ func applyEnv(c *Config) {
 }
 
 func (c *Config) Validate() error {
+	for _, r := range c.Roles {
+		switch r {
+		case "ingest", "query", "compact", "scrape", "agent":
+		default:
+			return fmt.Errorf("unknown role %q", r)
+		}
+	}
+	if c.HasRole("agent") && !c.HasRole("ingest") && !c.HasRole("query") && !c.HasRole("compact") {
+		return nil
+	}
 	switch c.Storage.Catalog.Type {
 	case "duckdb", "sqlite", "postgres":
 	default:
@@ -320,13 +330,6 @@ func (c *Config) Validate() error {
 	}
 	if c.PromQL.LookbackDelta <= 0 {
 		return fmt.Errorf("promql.lookback_delta must be > 0")
-	}
-	for _, r := range c.Roles {
-		switch r {
-		case "ingest", "query", "compact":
-		default:
-			return fmt.Errorf("unknown role %q", r)
-		}
 	}
 	return nil
 }

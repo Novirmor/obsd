@@ -12,12 +12,15 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"os"
+	"os/signal"
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -33,6 +36,7 @@ import (
 	"github.com/novirmor/obsd/internal/query/logql"
 	"github.com/novirmor/obsd/internal/query/promql"
 	"github.com/novirmor/obsd/internal/query/traces"
+	"github.com/novirmor/obsd/internal/scraper"
 	"github.com/novirmor/obsd/internal/store"
 	"github.com/novirmor/obsd/internal/tenant"
 )
@@ -47,6 +51,7 @@ type Server struct {
 	PromQL  *promql.Engine
 	LogQL   *logql.Engine
 	Traces  *traces.Engine
+	Scraper *scraper.Runner
 	tenants *tenant.Resolver
 
 	flushes, flushErrors, compactions, compactErrors atomic.Int64
@@ -113,6 +118,19 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		MaxMetricLines: cfg.LogQL.MaxMetricLines, MaxQueryLength: cfg.LogQL.MaxLookback,
 	})
 	s.Traces = traces.NewEngine(st, cfg.Query.Timeout, cfg.Traces.IDLookupWindow)
+	scrapeCfg := os.Getenv("OBSD_SCRAPE_CONFIG")
+	if cfg.HasRole("scrape") && scrapeCfg == "" {
+		st.Close(ctx)
+		return nil, errors.New("OBSD_SCRAPE_CONFIG (or -scrape-config) is required for the scrape role")
+	}
+	if scrapeCfg != "" && (cfg.HasRole("scrape") || cfg.HasRole("ingest")) {
+		sc, err := scraper.New(scrapeCfg, false, scraper.NewIngestAppendable(s.Ingest, cfg.Auth.DefaultTenant), log)
+		if err != nil {
+			st.Close(ctx)
+			return nil, err
+		}
+		s.Scraper = sc
+	}
 	return s, nil
 }
 
@@ -121,6 +139,21 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	wrap := s.tenants.Middleware
 	pa := &prom.API{Engine: s.PromQL, Ingest: s.Ingest, Log: s.log, Retention: s.cfg.Retain.Metrics, Version: Version}
+	if s.Scraper != nil {
+		pa.Targets = s.Scraper.TargetsSnapshot
+		mux.HandleFunc("POST /-/reload", func(w http.ResponseWriter, r *http.Request) {
+			if err := s.Scraper.Reload(); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		})
+		if !s.cfg.HasRole("query") {
+			mux.HandleFunc("GET /api/v1/targets", func(w http.ResponseWriter, r *http.Request) {
+				apiutil.WriteJSON(w, http.StatusOK, map[string]any{"status": "success", "data": s.Scraper.TargetsSnapshot()})
+			})
+		}
+	}
 	la := &loki.API{Engine: s.LogQL, Ingest: s.Ingest, Version: Version}
 	if s.cfg.HasRole("ingest") {
 		pa.RegisterWrite(mux, wrap)
@@ -340,6 +373,16 @@ func (s *Server) Run(ctx context.Context) error {
 	if s.cfg.HasRole("compact") {
 		g.Go(func() error { return s.compactLoop(gctx) })
 	}
+	if s.Scraper != nil {
+		if err := s.Scraper.Start(); err != nil {
+			return err
+		}
+		defer s.Scraper.Stop()
+		g.Go(func() error {
+			s.watchScrapeSIGHUP(gctx)
+			return nil
+		})
+	}
 	s.ready.Store(true)
 	g.Go(func() error {
 		<-gctx.Done()
@@ -363,6 +406,22 @@ func (s *Server) Run(ctx context.Context) error {
 		s.log.Error("final flush", "err", cerr)
 	}
 	return err
+}
+
+func (s *Server) watchScrapeSIGHUP(ctx context.Context) {
+	hupCh := make(chan os.Signal, 1)
+	signal.Notify(hupCh, syscall.SIGHUP)
+	defer signal.Stop(hupCh)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-hupCh:
+			if err := s.Scraper.Reload(); err != nil {
+				s.log.Error("reload scrape config on SIGHUP", "err", err)
+			}
+		}
+	}
 }
 
 func (s *Server) tenantlessOTLP(o *ingest.OTLP) http.Handler { return o.HTTPHandler() }

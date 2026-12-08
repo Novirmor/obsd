@@ -97,12 +97,11 @@ func spansOf(in []histogram.Span) []store.HistogramSpan {
 // the ingest/storage float form and validates it. Stale markers are detected
 // by the Prometheus convention Sum = StaleNaN.
 func RemoteHistogram(hp *prompb.Histogram) (HistogramSample, error) {
-	return floatHistogramSample(hp.Timestamp, hp.ToFloatHistogram())
+	return FloatHistogramSample(hp.Timestamp, hp.ToFloatHistogram())
 }
 
-// floatHistogramSample validates fh and converts it to the ingest/storage
-// form.
-func floatHistogramSample(t int64, fh *histogram.FloatHistogram) (HistogramSample, error) {
+// FloatHistogramSample validates fh and converts it to the ingest/storage form.
+func FloatHistogramSample(t int64, fh *histogram.FloatHistogram) (HistogramSample, error) {
 	if err := fh.Validate(); err != nil {
 		return HistogramSample{}, err
 	}
