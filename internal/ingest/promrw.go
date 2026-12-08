@@ -24,10 +24,6 @@ import (
 // written. The number of rejected histogram samples is returned so the caller
 // can add it to the rejected counter.
 func DecodeRemoteWrite(r *http.Request, maxBytes int64) (series []Series, meta []Metadata, size, rejected int, err error) {
-	ct := r.Header.Get("Content-Type")
-	if strings.Contains(ct, "io.prometheus.write.v2") {
-		return nil, nil, 0, 0, fmt.Errorf("remote write 2.0 is not supported; use protobuf_message: prometheus.WriteRequest")
-	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBytes+1))
 	if err != nil {
 		return nil, nil, 0, 0, err
@@ -43,6 +39,9 @@ func DecodeRemoteWrite(r *http.Request, maxBytes int64) (series []Series, meta [
 		if buf, err = snappy.Decode(nil, raw); err != nil {
 			return nil, nil, 0, 0, fmt.Errorf("snappy: %w", err)
 		}
+	}
+	if IsRemoteWriteV2(r) {
+		return decodeRemoteWriteV2(buf, len(raw))
 	}
 	var req prompb.WriteRequest
 	if err := req.Unmarshal(buf); err != nil {

@@ -371,18 +371,28 @@ func (a *API) formatQuery(w http.ResponseWriter, r *http.Request) {
 	ok(w, expr.Pretty(0))
 }
 
+func setRW2Headers(w http.ResponseWriter, samples, histograms int) {
+	w.Header().Set("X-Prometheus-Remote-Write-Written-Samples", strconv.Itoa(samples))
+	w.Header().Set("X-Prometheus-Remote-Write-Written-Histograms", strconv.Itoa(histograms))
+	w.Header().Set("X-Prometheus-Remote-Write-Written-Exemplars", "0")
+}
+
 func (a *API) remoteWrite(w http.ResponseWriter, r *http.Request) {
 	t, err := tenantFromWrite(r)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusUnauthorized)
 		return
 	}
+	v2 := ingest.IsRemoteWriteV2(r)
 	series, meta, size, rejected, err := ingest.DecodeRemoteWrite(r, a.Ingest.MaxBody)
 	if rejected > 0 {
 		// Same counter as samples rejected later in the write path.
 		a.Ingest.Stats.Rejected.Add(int64(rejected))
 	}
 	if err != nil {
+		if v2 {
+			setRW2Headers(w, 0, 0)
+		}
 		code := http.StatusBadRequest
 		if errors.Is(err, ingest.ErrDecodedTooLarge) {
 			code = http.StatusRequestEntityTooLarge
@@ -392,6 +402,9 @@ func (a *API) remoteWrite(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := a.Ingest.WriteSeries(t, series, meta, size)
 	if err != nil {
+		if v2 {
+			setRW2Headers(w, res.Samples, res.Histograms)
+		}
 		code := http.StatusInternalServerError
 		switch {
 		case errors.Is(err, ingest.ErrLimited):
@@ -407,6 +420,9 @@ func (a *API) remoteWrite(w http.ResponseWriter, r *http.Request) {
 		}
 		http.Error(w, err.Error(), code)
 		return
+	}
+	if v2 {
+		setRW2Headers(w, res.Samples, res.Histograms)
 	}
 	if res.Rejected > 0 && res.Reason != "" {
 		// Some samples were dropped; remote write treats 4xx as non-retryable.
