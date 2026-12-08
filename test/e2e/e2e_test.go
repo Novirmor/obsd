@@ -283,7 +283,7 @@ func TestPromStack(t *testing.T) {
 	if code, body := c.raw("GET", "/api/v1/query", url.Values{"query": {"sum("}}, "", nil, nil); code != 400 || !strings.Contains(body, "bad_data") {
 		t.Fatalf("bad promql: %d %s", code, body)
 	}
-	if code, body := c.raw("POST", "/api/v1/write", nil, "application/x-protobuf;proto=io.prometheus.write.v2.Request", []byte{0}, nil); code != 400 {
+	if code, body := c.raw("POST", "/api/v1/write", nil, "application/x-protobuf;proto=io.prometheus.write.v2.Request", []byte("not-snappy"), nil); code != 400 {
 		t.Fatalf("malformed remote write 2.0: %d %s", code, body)
 	}
 
