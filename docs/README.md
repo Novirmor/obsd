@@ -26,6 +26,8 @@ the status, how to choose a setup and the limitations.
 - [Agent mode, scraper and Remote Write 2.0 plan](agent-scraper-rw2-plan.md):
   Prometheus Remote Write 2.0 receiver/sender, exporter scraping with full SD,
   and lightweight `-roles agent` mode.
+- [Ruler plan](ruler-plan.md): Prometheus alerting and recording rule evaluation
+  (`-roles rule`), Alertmanager dispatching, and Remote Write 2.0 output.
 - [Architectural notes](architecture-notes.md): the load-bearing bets
   (DuckLake, the shared engine, the two query engines), the open
   questions to decide consciously, and what to protect as contracts.

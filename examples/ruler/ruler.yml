@@ -1,0 +1,14 @@
+global:
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/obsd/rules.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+remote_write:
+  - url: http://obsd:9090/api/v1/write
+    protobuf_message: io.prometheus.write.v2.Request

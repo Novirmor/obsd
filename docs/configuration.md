@@ -1,7 +1,7 @@
 # Configuration and operations
 
 ```
-obsd -config file.yaml [-preset small|medium|large] [-roles ingest,query,compact,scrape|agent] [-scrape-config prometheus.yml] [-print-config]
+obsd -config file.yaml [-preset small|medium|large] [-roles ingest,query,compact,scrape|agent|rule] [-scrape-config prometheus.yml] [-rule-config ruler.yml] [-print-config]
 ```
 
 - **Config file:** it selects a preset and can override any key.
@@ -65,6 +65,7 @@ Shared defaults live in `presets/base.yaml`:
 | `compact` | retention, file merging, snapshot expiry, file cleanup | run it once per lake |
 | `scrape` | Prometheus exporter scraping (`-scrape-config` / `OBSD_SCRAPE_CONFIG`) | writes directly to `ingest`; supports `static`, `file_sd`, `dns_sd`, `docker_sd`, `kubernetes_sd` |
 | `agent` | lightweight Prometheus Agent (WAL-only `tsdb/agent` + `remote_write`) | standalone role only; zero DuckDB/Parquet/S3/Postgres footprint ([example](../examples/agent/README.md)) |
+| `rule` | Prometheus alerting & recording ruler (`-rule-config` / `OBSD_RULE_CONFIG`) | integrated with `ingest`/`query`, or standalone remote with `OBSD_RULE_QUERY_URL` and RW 2.0 ([example](../examples/ruler/README.md)) |
 
 Which combination to deploy:
 [architecture and recommended setups](architecture.md#recommended-setups).
@@ -96,7 +97,8 @@ Which combination to deploy:
 | `GET /-/healthy` | 200, or 503 once a hot buffer has failed (an appender or WAL error). A failed buffer refuses writes until restart, so use this endpoint as the liveness probe: the restart replays the WAL. `obsd_hot_buffer_failed` reports the same state. |
 | `GET /api/v1/status/lake` | file, byte and row counts per table, and the hot buffer size |
 | `GET /api/v1/targets` | active and dropped Prometheus scrape targets when `scrape` or `agent` is enabled |
-| `POST /-/reload` | hot-reload `OBSD_SCRAPE_CONFIG` (`prometheus.yml`) without restarting (also triggered by `SIGHUP`) |
+| `GET /api/v1/rules`, `GET /api/v1/alerts`, `GET /api/v1/alertmanagers` | rule groups, active alerts and discovered Alertmanagers when `rule` is enabled |
+| `POST /-/reload` | hot-reload `OBSD_SCRAPE_CONFIG` and `OBSD_RULE_CONFIG` without restarting (also triggered by `SIGHUP`) |
 | `POST /api/v1/admin/flush`, `POST /api/v1/admin/compact` | force a flush or a compaction |
 
 `obsd -install-extensions DIR` downloads the DuckDB extensions ahead of

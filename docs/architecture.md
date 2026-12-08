@@ -23,8 +23,9 @@ Jaeger:
   Grafana's built-in Prometheus, Loki and Jaeger data sources work
   unchanged.
 - **Not replaced:**
-  - **Alerting and recording rules.** `/api/v1/rules` and `/api/v1/alerts`
-    answer with empty lists.
+  - Built-in alerting and recording rules are available via `-roles rule`
+    (integrated or standalone remote). Without `rule`, `/api/v1/rules`,
+    `/api/v1/alerts` and `/api/v1/alertmanagers` answer with empty lists.
 
 ## Data flow
 
