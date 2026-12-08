@@ -11,7 +11,8 @@ obsd can stand in for the storage and query side of Prometheus, Loki and
 Jaeger:
 
 - **Writes:**
-  - Prometheus remote write 1.0
+  - Prometheus remote write 1.0 and 2.0 (`io.prometheus.write.v2.Request`)
+  - Built-in Prometheus exporter scraping (`-roles scrape` into `ingest`, or standalone `-roles agent` forwarding via Remote Write 2.0)
   - OTLP gRPC and HTTP, for metrics, logs and traces
   - Loki push, protobuf or JSON
 - **Reads:**
@@ -22,8 +23,6 @@ Jaeger:
   Grafana's built-in Prometheus, Loki and Jaeger data sources work
   unchanged.
 - **Not replaced:**
-  - **Scraping.** Prometheus, Alloy or an OpenTelemetry Collector still
-    collects metrics and sends them with remote write or OTLP.
   - **Alerting and recording rules.** `/api/v1/rules` and `/api/v1/alerts`
     answer with empty lists.
 

@@ -19,7 +19,8 @@ use. Grafana reads from it through the Prometheus, Loki and Jaeger APIs. It is
 written in Go.
 
 - **In:**
-  - Prometheus remote write 1.0
+  - Prometheus remote write 1.0 and 2.0 (`io.prometheus.write.v2.Request`)
+  - Built-in Prometheus exporter scraping (`-roles scrape` or lightweight `-roles agent`)
   - OTLP gRPC `:4317` and HTTP `:4318`, for metrics, logs and traces
   - Loki push
 - **Out:**

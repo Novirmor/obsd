@@ -1,6 +1,6 @@
 # Prometheus Scraper, Remote Write 2.0 and Agent Mode Plan
 
-**Status:** In progress (2026-12-08), branch `feat/agent-scraper-rw2`.
+**Status:** Implemented (2026-12-08), branch `feat/agent-scraper-rw2`.
 
 ## 1. Goal
 
