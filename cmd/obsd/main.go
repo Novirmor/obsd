@@ -17,6 +17,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/novirmor/obsd/internal/agent"
 	"github.com/novirmor/obsd/internal/config"
 	"github.com/novirmor/obsd/internal/envvar"
 	"github.com/novirmor/obsd/internal/server"
@@ -87,6 +88,18 @@ func main() {
 	}
 	if *scrapeCfg != "" {
 		_ = os.Setenv("OBSD_SCRAPE_CONFIG", *scrapeCfg)
+	}
+	if cfg.HasRole("agent") && !cfg.HasRole("ingest") && !cfg.HasRole("query") && !cfg.HasRole("compact") {
+		ag, err := agent.New(cfg, log)
+		if err != nil {
+			log.Error("agent startup failed", "err", err)
+			os.Exit(1)
+		}
+		if err := ag.Run(ctx); err != nil {
+			log.Error("agent error", "err", err)
+			os.Exit(1)
+		}
+		return
 	}
 	srv, err := server.New(ctx, cfg, log)
 	if err != nil {

@@ -311,7 +311,10 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("unknown role %q", r)
 		}
 	}
-	if c.HasRole("agent") && !c.HasRole("ingest") && !c.HasRole("query") && !c.HasRole("compact") {
+	if c.HasRole("agent") {
+		if len(c.Roles) > 1 {
+			return fmt.Errorf("agent role cannot be combined with other roles (%v)", c.Roles)
+		}
 		return nil
 	}
 	switch c.Storage.Catalog.Type {

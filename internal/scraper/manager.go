@@ -84,6 +84,11 @@ func (r *Runner) Config() *promconfig.Config {
 	return r.cfg
 }
 
+// ScrapeManager returns the underlying Prometheus scrape.Manager.
+func (r *Runner) ScrapeManager() *scrape.Manager {
+	return r.scrapeMgr
+}
+
 func (r *Runner) applyLocked(cfg *promconfig.Config) error {
 	if err := r.scrapeMgr.ApplyConfig(cfg); err != nil {
 		return fmt.Errorf("apply scrape config: %w", err)
