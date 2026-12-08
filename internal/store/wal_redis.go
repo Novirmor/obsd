@@ -185,6 +185,8 @@ func (s *Store) EnableRedisWAL(ctx context.Context, c redis.UniversalClient) err
 		hadWAL := sb.wal != nil
 		if hadWAL {
 			sb.walBarrier()
+			close(sb.walCh)
+			<-sb.walEnd
 			old := sb.wal
 			for _, seg := range sb.cur.walSegs {
 				_ = old.removeSegment(seg)
@@ -200,10 +202,11 @@ func (s *Store) EnableRedisWAL(ctx context.Context, c redis.UniversalClient) err
 		}
 		sb.wal = rw
 		sb.cur.walSegs = append(sb.cur.walSegs, seg)
-		if !hadWAL {
-			sb.walCh, sb.walEnd, sb.recPool = make(chan walJob, 16), make(chan struct{}), make(chan []byte, 32)
-			go sb.syncLoop()
+		sb.walCh, sb.walEnd = make(chan walJob, 16), make(chan struct{})
+		if sb.recPool == nil {
+			sb.recPool = make(chan []byte, 32)
 		}
+		go sb.syncLoop()
 		sb.mu.Unlock()
 	}
 	s.log.Info("write-ahead log", "backend", "redis", "node", s.walNode, "wait_replicas", s.walWaitReplicas)

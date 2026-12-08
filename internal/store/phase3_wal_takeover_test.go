@@ -378,3 +378,50 @@ func TestQuerierWaitAndRetryOnTakeoverAndPartialFallback(t *testing.T) {
 		t.Fatal("qStrict expected error when OBSD_HOT_READ_STRICT=on and peer unreachable")
 	}
 }
+
+func TestEnableRedisWALReplacesLocalWAL(t *testing.T) {
+	mr := miniredis.RunT(t)
+	rc := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = rc.Close() })
+
+	root := t.TempDir()
+	ctx := t.Context()
+	// Start with a real local WAL directory (not "off"), matching split mode
+	// before EnableRedisWAL switches to Valkey.
+	t.Setenv("OBSD_WAL_DIR", filepath.Join(root, "wal"))
+	t.Setenv("OBSD_WAL_BACKEND", "redis")
+	t.Setenv("OBSD_NODE_ID", "ing-local-to-redis")
+	cfg, err := config.LoadPreset("small")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Roles = []string{"ingest"}
+	cfg.Storage.LocalDataPath = filepath.Join(root, "data")
+	cfg.Storage.Catalog.Type = "sqlite"
+	cfg.Storage.Catalog.DSN = filepath.Join(root, "cat.sqlite")
+	st, err := Open(ctx, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close(context.Background()) })
+
+	if err := st.EnableRedisWAL(ctx, rc); err != nil {
+		t.Fatalf("EnableRedisWAL: %v", err)
+	}
+	st.stopTakeover()
+
+	bl := &Batch{}
+	bl.Add(Logs, LogRow(logRec(1, model.Labels{{Name: "app", Value: "api"}}, nil)))
+	if err := st.Append(SignalLogs, bl); err != nil {
+		t.Fatalf("Append after EnableRedisWAL (must not hit closed local WAL): %v", err)
+	}
+	if members, err := rc.SMembers(ctx, redisWALSegsKey("ing-local-to-redis")).Result(); err != nil || len(members) != 1 {
+		t.Fatalf("segs = %v (err=%v), want 1", members, err)
+	}
+	if err := st.Flush(ctx); err != nil {
+		t.Fatalf("Flush: %v", err)
+	}
+	if members, err := rc.SMembers(ctx, redisWALSegsKey("ing-local-to-redis")).Result(); err != nil || len(members) != 0 {
+		t.Fatalf("segs after Flush = %v (err=%v), want empty", members, err)
+	}
+}
