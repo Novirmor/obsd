@@ -306,7 +306,7 @@ func applyEnv(c *Config) {
 func (c *Config) Validate() error {
 	for _, r := range c.Roles {
 		switch r {
-		case "ingest", "query", "compact", "scrape", "agent":
+		case "ingest", "query", "compact", "scrape", "agent", "rule":
 		default:
 			return fmt.Errorf("unknown role %q", r)
 		}
@@ -315,6 +315,9 @@ func (c *Config) Validate() error {
 		if len(c.Roles) > 1 {
 			return fmt.Errorf("agent role cannot be combined with other roles (%v)", c.Roles)
 		}
+		return nil
+	}
+	if c.HasRole("rule") && len(c.Roles) == 1 {
 		return nil
 	}
 	switch c.Storage.Catalog.Type {

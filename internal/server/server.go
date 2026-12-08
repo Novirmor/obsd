@@ -13,14 +13,12 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -36,6 +34,7 @@ import (
 	"github.com/novirmor/obsd/internal/query/logql"
 	"github.com/novirmor/obsd/internal/query/promql"
 	"github.com/novirmor/obsd/internal/query/traces"
+	"github.com/novirmor/obsd/internal/ruler"
 	"github.com/novirmor/obsd/internal/scraper"
 	"github.com/novirmor/obsd/internal/store"
 	"github.com/novirmor/obsd/internal/tenant"
@@ -52,6 +51,7 @@ type Server struct {
 	LogQL   *logql.Engine
 	Traces  *traces.Engine
 	Scraper *scraper.Runner
+	Ruler   *ruler.Runner
 	tenants *tenant.Resolver
 
 	flushes, flushErrors, compactions, compactErrors atomic.Int64
@@ -131,6 +131,10 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		}
 		s.Scraper = sc
 	}
+	if err := s.initRuler(cfg, log); err != nil {
+		st.Close(ctx)
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -139,21 +143,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	wrap := s.tenants.Middleware
 	pa := &prom.API{Engine: s.PromQL, Ingest: s.Ingest, Log: s.log, Retention: s.cfg.Retain.Metrics, Version: Version}
-	if s.Scraper != nil {
-		pa.Targets = s.Scraper.TargetsSnapshot
-		mux.HandleFunc("POST /-/reload", func(w http.ResponseWriter, r *http.Request) {
-			if err := s.Scraper.Reload(); err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			w.WriteHeader(http.StatusOK)
-		})
-		if !s.cfg.HasRole("query") {
-			mux.HandleFunc("GET /api/v1/targets", func(w http.ResponseWriter, r *http.Request) {
-				apiutil.WriteJSON(w, http.StatusOK, map[string]any{"status": "success", "data": s.Scraper.TargetsSnapshot()})
-			})
-		}
-	}
+	s.registerScraperAndRuler(mux, pa)
 	la := &loki.API{Engine: s.LogQL, Ingest: s.Ingest, Version: Version}
 	if s.cfg.HasRole("ingest") {
 		pa.RegisterWrite(mux, wrap)
@@ -378,8 +368,16 @@ func (s *Server) Run(ctx context.Context) error {
 			return err
 		}
 		defer s.Scraper.Stop()
+	}
+	if s.Ruler != nil {
+		if err := s.Ruler.Start(); err != nil {
+			return err
+		}
+		defer s.Ruler.Stop()
+	}
+	if s.Scraper != nil || s.Ruler != nil {
 		g.Go(func() error {
-			s.watchScrapeSIGHUP(gctx)
+			s.watchReloadSIGHUP(gctx)
 			return nil
 		})
 	}
@@ -406,22 +404,6 @@ func (s *Server) Run(ctx context.Context) error {
 		s.log.Error("final flush", "err", cerr)
 	}
 	return err
-}
-
-func (s *Server) watchScrapeSIGHUP(ctx context.Context) {
-	hupCh := make(chan os.Signal, 1)
-	signal.Notify(hupCh, syscall.SIGHUP)
-	defer signal.Stop(hupCh)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-hupCh:
-			if err := s.Scraper.Reload(); err != nil {
-				s.log.Error("reload scrape config on SIGHUP", "err", err)
-			}
-		}
-	}
 }
 
 func (s *Server) tenantlessOTLP(o *ingest.OTLP) http.Handler { return o.HTTPHandler() }

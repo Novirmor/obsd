@@ -22,12 +22,15 @@ import (
 )
 
 type API struct {
-	Engine    *promql.Engine
-	Ingest    *ingest.Service
-	Log       *slog.Logger
-	Retention time.Duration
-	Version   string
-	Targets   func() map[string]any
+	Engine        *promql.Engine
+	Ingest        *ingest.Service
+	Log           *slog.Logger
+	Retention     time.Duration
+	Version       string
+	Targets       func() map[string]any
+	Rules         func(ruleType string) map[string]any
+	Alerts        func() map[string]any
+	Alertmanagers func() map[string]any
 }
 
 type response struct {
@@ -78,8 +81,27 @@ func (a *API) RegisterRead(mux *http.ServeMux, wrap func(http.Handler) http.Hand
 	h("/api/v1/query_exemplars", func(w http.ResponseWriter, r *http.Request) { ok(w, []any{}) })
 	h("/api/v1/format_query", a.formatQuery)
 	h("/api/v1/parse_query", a.formatQuery)
-	h("/api/v1/rules", func(w http.ResponseWriter, r *http.Request) { ok(w, map[string]any{"groups": []any{}}) })
-	h("/api/v1/alerts", func(w http.ResponseWriter, r *http.Request) { ok(w, map[string]any{"alerts": []any{}}) })
+	h("/api/v1/rules", func(w http.ResponseWriter, r *http.Request) {
+		if a.Rules != nil {
+			ok(w, a.Rules(r.URL.Query().Get("type")))
+			return
+		}
+		ok(w, map[string]any{"groups": []any{}})
+	})
+	h("/api/v1/alerts", func(w http.ResponseWriter, r *http.Request) {
+		if a.Alerts != nil {
+			ok(w, a.Alerts())
+			return
+		}
+		ok(w, map[string]any{"alerts": []any{}})
+	})
+	h("/api/v1/alertmanagers", func(w http.ResponseWriter, r *http.Request) {
+		if a.Alertmanagers != nil {
+			ok(w, a.Alertmanagers())
+			return
+		}
+		ok(w, map[string]any{"activeAlertmanagers": []any{}, "droppedAlertmanagers": []any{}})
+	})
 	h("/api/v1/targets", func(w http.ResponseWriter, r *http.Request) {
 		if a.Targets != nil {
 			ok(w, a.Targets())
