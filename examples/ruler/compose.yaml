@@ -1,0 +1,45 @@
+# Prometheus Alerting & Recording Ruler + Standalone obsd + Alertmanager
+#
+#   docker compose up -d --build --wait
+#
+# obsd-ruler runs standalone (-roles rule, zero DuckDB/Parquet): it queries
+# obsd:9090, writes recording rules via Remote Write 2.0, and dispatches alerts
+# to Alertmanager.
+name: obsd-ruler
+
+services:
+  obsd:
+    image: ${OBSD_IMAGE:-obsd-example:dev}
+    build: {context: ../.., dockerfile: Dockerfile}
+    command: [-config, /etc/obsd/example.yaml]
+    restart: unless-stopped
+    mem_limit: 1g
+    ports: ["9090:9090", "4317:4317", "4318:4318"]
+    volumes:
+      - obsd-data:/data
+      - ../standalone/obsd.yaml:/etc/obsd/example.yaml:ro
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    ports: ["9093:9093"]
+
+  obsd-ruler:
+    image: ${OBSD_IMAGE:-obsd-example:dev}
+    build: {context: ../.., dockerfile: Dockerfile}
+    command: [-roles, rule, -rule-config, /etc/obsd/ruler.yml]
+    restart: unless-stopped
+    mem_limit: 256m
+    ports: ["9092:9090"]
+    environment:
+      OBSD_RULE_QUERY_URL: http://obsd:9090
+      OBSD_RULE_EXTERNAL_URL: http://localhost:9090
+      OBSD_WAL_DIR: /data/ruler-wal
+    volumes:
+      - ruler-wal:/data/ruler-wal
+      - ./ruler.yml:/etc/obsd/ruler.yml:ro
+      - ./rules.yml:/etc/obsd/rules.yml:ro
+    depends_on: {obsd: {condition: service_healthy}}
+
+volumes:
+  obsd-data:
+  ruler-wal:

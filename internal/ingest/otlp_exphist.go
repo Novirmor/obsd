@@ -61,7 +61,7 @@ func ExpToNative(dp pmetric.ExponentialHistogramDataPoint) (HistogramSample, err
 			Stale: true,
 		}, nil
 	}
-	return floatHistogramSample(t, h.ToFloat(nil))
+	return FloatHistogramSample(t, h.ToFloat(nil))
 }
 
 // expBucketsLayout is Prometheus' convertBucketsLayout with adjustOffset:

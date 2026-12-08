@@ -84,7 +84,7 @@ tasks:
   integration:
     desc: "Integration layer: in-process DuckDB suites (store, engines, server, upstream)"
     cmds:
-      - go test -tags duckdb_arrow ./internal/ingest/ ./internal/query/... ./internal/server/ ./internal/store/ ./test/upstream/ ./test/sqlgolden/
+      - go test -tags duckdb_arrow ./internal/agent/ ./internal/ingest/ ./internal/query/... ./internal/ruler/ ./internal/scraper/ ./internal/server/ ./internal/store/ ./test/upstream/ ./test/sqlgolden/
 
   py:
     desc: "Python unit tests (test/perf/test_*.py, tools/test_*.py)"

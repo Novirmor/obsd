@@ -17,15 +17,19 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/novirmor/obsd/internal/agent"
 	"github.com/novirmor/obsd/internal/config"
 	"github.com/novirmor/obsd/internal/envvar"
+	"github.com/novirmor/obsd/internal/ruler"
 	"github.com/novirmor/obsd/internal/server"
 )
 
 func main() {
 	cfgPath := flag.String("config", "", "path to config file (YAML)")
 	preset := flag.String("preset", "", "preset to use: small|medium|large (overrides the file)")
-	roles := flag.String("roles", "", "comma separated roles: ingest,query,compact (overrides the file)")
+	roles := flag.String("roles", "", "comma separated roles: ingest,query,compact,scrape,agent,rule (overrides the file)")
+	scrapeCfg := flag.String("scrape-config", "", "path to Prometheus-compatible scrape/remote_write YAML config (overrides OBSD_SCRAPE_CONFIG)")
+	ruleCfg := flag.String("rule-config", "", "path to Prometheus-compatible rule/alerting YAML config (overrides OBSD_RULE_CONFIG)")
 	printCfg := flag.Bool("print-config", false, "print the effective configuration and exit")
 	version := flag.Bool("version", false, "print version and exit")
 	installExt := flag.String("install-extensions", "", "download the DuckDB extensions obsd needs into this directory and exit")
@@ -84,15 +88,38 @@ func main() {
 			}
 		}()
 	}
+	if *scrapeCfg != "" {
+		_ = os.Setenv("OBSD_SCRAPE_CONFIG", *scrapeCfg)
+	}
+	if *ruleCfg != "" {
+		_ = os.Setenv("OBSD_RULE_CONFIG", *ruleCfg)
+	}
+	if err := runDaemon(ctx, cfg, log); err != nil {
+		log.Error("daemon exited with error", "err", err)
+		os.Exit(1)
+	}
+}
+
+func runDaemon(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
+	if cfg.HasRole("agent") && !cfg.HasRole("ingest") && !cfg.HasRole("query") && !cfg.HasRole("compact") {
+		ag, err := agent.New(cfg, log)
+		if err != nil {
+			return fmt.Errorf("agent startup: %w", err)
+		}
+		return ag.Run(ctx)
+	}
+	if cfg.HasRole("rule") && len(cfg.Roles) == 1 {
+		rl, err := ruler.NewStandalone(cfg, log)
+		if err != nil {
+			return fmt.Errorf("ruler startup: %w", err)
+		}
+		return rl.Run(ctx)
+	}
 	srv, err := server.New(ctx, cfg, log)
 	if err != nil {
-		log.Error("startup failed", "err", err)
-		os.Exit(1)
+		return fmt.Errorf("startup: %w", err)
 	}
-	if err := srv.Run(ctx); err != nil {
-		log.Error("server error", "err", err)
-		os.Exit(1)
-	}
+	return srv.Run(ctx)
 }
 
 // applyProfileRates arms the mutex and block profiles. Both are off until a

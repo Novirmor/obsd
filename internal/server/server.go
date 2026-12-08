@@ -12,6 +12,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"os"
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
@@ -33,6 +34,8 @@ import (
 	"github.com/novirmor/obsd/internal/query/logql"
 	"github.com/novirmor/obsd/internal/query/promql"
 	"github.com/novirmor/obsd/internal/query/traces"
+	"github.com/novirmor/obsd/internal/ruler"
+	"github.com/novirmor/obsd/internal/scraper"
 	"github.com/novirmor/obsd/internal/store"
 	"github.com/novirmor/obsd/internal/tenant"
 )
@@ -47,6 +50,8 @@ type Server struct {
 	PromQL  *promql.Engine
 	LogQL   *logql.Engine
 	Traces  *traces.Engine
+	Scraper *scraper.Runner
+	Ruler   *ruler.Runner
 	tenants *tenant.Resolver
 
 	flushes, flushErrors, compactions, compactErrors atomic.Int64
@@ -113,6 +118,23 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		MaxMetricLines: cfg.LogQL.MaxMetricLines, MaxQueryLength: cfg.LogQL.MaxLookback,
 	})
 	s.Traces = traces.NewEngine(st, cfg.Query.Timeout, cfg.Traces.IDLookupWindow)
+	scrapeCfg := os.Getenv("OBSD_SCRAPE_CONFIG")
+	if cfg.HasRole("scrape") && scrapeCfg == "" {
+		st.Close(ctx)
+		return nil, errors.New("OBSD_SCRAPE_CONFIG (or -scrape-config) is required for the scrape role")
+	}
+	if scrapeCfg != "" && (cfg.HasRole("scrape") || cfg.HasRole("ingest")) {
+		sc, err := scraper.New(scrapeCfg, false, scraper.NewIngestAppendable(s.Ingest, cfg.Auth.DefaultTenant), log)
+		if err != nil {
+			st.Close(ctx)
+			return nil, err
+		}
+		s.Scraper = sc
+	}
+	if err := s.initRuler(cfg, log); err != nil {
+		st.Close(ctx)
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -121,6 +143,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	wrap := s.tenants.Middleware
 	pa := &prom.API{Engine: s.PromQL, Ingest: s.Ingest, Log: s.log, Retention: s.cfg.Retain.Metrics, Version: Version}
+	s.registerScraperAndRuler(mux, pa)
 	la := &loki.API{Engine: s.LogQL, Ingest: s.Ingest, Version: Version}
 	if s.cfg.HasRole("ingest") {
 		pa.RegisterWrite(mux, wrap)
@@ -339,6 +362,24 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	if s.cfg.HasRole("compact") {
 		g.Go(func() error { return s.compactLoop(gctx) })
+	}
+	if s.Scraper != nil {
+		if err := s.Scraper.Start(); err != nil {
+			return err
+		}
+		defer s.Scraper.Stop()
+	}
+	if s.Ruler != nil {
+		if err := s.Ruler.Start(); err != nil {
+			return err
+		}
+		defer s.Ruler.Stop()
+	}
+	if s.Scraper != nil || s.Ruler != nil {
+		g.Go(func() error {
+			s.watchReloadSIGHUP(gctx)
+			return nil
+		})
 	}
 	s.ready.Store(true)
 	g.Go(func() error {

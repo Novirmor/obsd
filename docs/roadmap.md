@@ -18,12 +18,19 @@ minor versions, and there is no support commitment.
   (`503 Retry-After`), typed SQL builder (`internal/sqlb`), decoder/query/config
   fuzzing (`task test:fuzz`), and disjoint L1–L5 CI/local verification.
 
-## Post-v0.1.0 (on `feat/split-multi-ingester-ha`)
+## Post-v0.1.0
 
 - **Multi-ingester HA in split mode:** horizontal write scaling (`1..K`
   `ingest,compact` nodes) with Valkey cluster leases, S2-compressed shared WAL,
   exact-once orphan WAL takeover, consistent-hash peer forwarding with local
   fallback, and querier wait-and-retry ([split-ha-plan.md](split-ha-plan.md)).
+- **Prometheus Remote Write 2.0, built-in scraper, agent & ruler:**
+  RW 2.0 receiver (`io.prometheus.write.v2.Request`) and sender, `-roles scrape`
+  with full Prometheus Service Discovery (`static`, `file`, `dns`, `docker`,
+  `kubernetes`) and live reload (`/-/reload`, `SIGHUP`), `-roles agent`
+  with zero DuckDB/Parquet footprint ([agent-scraper-rw2-plan.md](agent-scraper-rw2-plan.md)),
+  and `-roles rule` for alerting/recording rules and Alertmanager dispatching
+  ([ruler-plan.md](ruler-plan.md)).
 
 ## Near-term: performance & stability
 
@@ -37,9 +44,6 @@ minor versions, and there is no support commitment.
 
 ## Planned: scale & production features
 
-- **Prometheus Remote Write 2.0.**
-- **Alerting and recording rules** (until then, keep Prometheus or a ruler next
-  to obsd).
 - **Span metrics, trace alerting, and snapshot-pinned backups.**
 - **Prebuilt container images (GHCR) and Kubernetes/Helm manifests** as
   adoption grows.

@@ -55,6 +55,11 @@ prefixes. These are existing interfaces, not interchangeable aliases.
 | Variable | Default | Meaning |
 |:---|:---|:---|
 | `OBSD_HTTP_READ_TIMEOUT` | `2m` | Time a client gets to send a whole HTTP request, body included, on every HTTP listener. It stops a client from holding a connection by sending a body slowly. `0` turns it off. Responses have no write timeout; `query.timeout` bounds query work. |
+| `OBSD_SCRAPE_CONFIG` | unset | Path to a Prometheus-compatible YAML file (`scrape_configs`, `remote_write`, `global`). Required for `-roles scrape` and `-roles agent`; optional on `ingest` nodes to enable embedded exporter scraping. |
+| `OBSD_RULE_CONFIG` | unset | Path to a Prometheus-compatible YAML file (`rule_files`, `alerting.alertmanagers`, `remote_write`, `global`). Required for `-roles rule`. |
+| `OBSD_RULE_QUERY_URL` | unset | Remote Prometheus HTTP API base URL queried by `-roles rule` (required for standalone `-roles rule`; optional override when combined with `query`). |
+| `OBSD_RULE_EXTERNAL_URL` | `http://localhost:9090` | External URL included in Alertmanager notifications sent by the ruler. |
+| `OBSD_RULE_TENANT` | `auth.default_tenant` | Tenant ID used by the ruler for rule queries and recording rule writes. |
 
 ## Diagnostics and experiments
 

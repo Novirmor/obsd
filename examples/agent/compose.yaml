@@ -1,0 +1,37 @@
+# Lightweight Prometheus Agent + Standalone obsd
+#
+#   docker compose up -d --build --wait
+#
+# obsd-agent scrapes obsd's /metrics endpoint (no DuckDB/Parquet in the agent)
+# and ships samples + metadata via Prometheus Remote Write 2.0 to obsd:9090.
+name: obsd-agent
+
+services:
+  obsd:
+    image: ${OBSD_IMAGE:-obsd-example:dev}
+    build: {context: ../.., dockerfile: Dockerfile}
+    command: [-config, /etc/obsd/example.yaml]
+    restart: unless-stopped
+    mem_limit: 1g
+    ports: ["9090:9090", "4317:4317", "4318:4318"]
+    volumes:
+      - obsd-data:/data
+      - ../standalone/obsd.yaml:/etc/obsd/example.yaml:ro
+
+  obsd-agent:
+    image: ${OBSD_IMAGE:-obsd-example:dev}
+    build: {context: ../.., dockerfile: Dockerfile}
+    command: [-roles, agent, -scrape-config, /etc/obsd/prometheus.yml]
+    restart: unless-stopped
+    mem_limit: 256m
+    ports: ["9091:9090"]
+    environment:
+      OBSD_WAL_DIR: /data/agent-wal
+    volumes:
+      - agent-wal:/data/agent-wal
+      - ./prometheus.yml:/etc/obsd/prometheus.yml:ro
+    depends_on: {obsd: {condition: service_healthy}}
+
+volumes:
+  obsd-data:
+  agent-wal:
