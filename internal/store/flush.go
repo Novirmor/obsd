@@ -10,8 +10,8 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
+	mrand "math/rand/v2"
+	"strings"
 	"time"
 
 	"github.com/duckdb/duckdb-go/v2"
@@ -178,27 +178,63 @@ func (s *Store) Flush(ctx context.Context) error {
 	if err != nil || len(gens) == 0 {
 		return err
 	}
-	// Every earlier local flush is marked by now (flushMu), so pre is at least
-	// each marked generation's flushedAt and older than this commit.
-	var pre int64
-	if err := conn.QueryRowContext(ctx, currentSnapshotSQL).Scan(&pre); err != nil {
-		return fmt.Errorf("snapshot before flush: %w", err)
+	return s.flushGensWithRetry(ctx, conn, gens, start)
+}
+
+func (s *Store) flushGensWithRetry(ctx context.Context, conn *sql.Conn, gens []*gen, start time.Time) error {
+	const maxAttempts = 5
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		// Every earlier local flush is marked by now (flushMu), so pre is at least
+		// each marked generation's flushedAt and older than this commit.
+		var pre int64
+		if err := conn.QueryRowContext(ctx, currentSnapshotSQL).Scan(&pre); err != nil {
+			return fmt.Errorf("snapshot before flush: %w", err)
+		}
+		rows, snap, alreadyMarked, err := s.commitFlushGens(ctx, conn, pre, gens)
+		if err == nil {
+			if !alreadyMarked {
+				s.markFlushed(ctx, pre, snap, gens)
+			}
+			s.log.Info("flushed hot data", "generations", len(gens), "rows", rows, "snapshot", snap, "took", time.Since(start).Round(time.Millisecond))
+			return nil
+		}
+		if attempt == maxAttempts || !isRetryableFlushConflict(err) || s.hasUnresolved() {
+			return err
+		}
+		s.flushConflicts.Add(1)
+		backoff := time.Duration(30*attempt+mrand.IntN(50)) * time.Millisecond
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(backoff):
+		}
 	}
-	rows, snap, err := s.commitFlushGens(ctx, conn, pre, gens)
-	if err != nil {
-		return err
-	}
-	s.markFlushed(ctx, pre, snap, gens)
-	s.log.Info("flushed hot data", "generations", len(gens), "rows", rows, "snapshot", snap, "took", time.Since(start).Round(time.Millisecond))
 	return nil
+}
+
+func isRetryableFlushConflict(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "Transaction conflict") ||
+		strings.Contains(msg, "Failed to commit DuckLake transaction") ||
+		strings.Contains(msg, "serialization failure") ||
+		strings.Contains(msg, "could not serialize access")
+}
+
+func (s *Store) hasUnresolved() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.unresolved != nil
 }
 
 // unresolvedCommit is a flush commit whose outcome is unknown: Commit
 // returned an error (the catalog may have committed anyway, e.g. when the
 // connection dropped after COMMIT was sent), or the commit succeeded but
 // its snapshot id could not be read. Its generations are the first n of
-// s.pending. Until the next flush resolves it, committing stays set, so
-// readers pin pre and see those generations from the hot tables only.
+// s.pending. Until resolved, committing stays set, so readers pin pre and see
+// those generations from the hot tables only.
 type unresolvedCommit struct {
 	token string
 	pre   int64
@@ -211,29 +247,52 @@ type unresolvedCommit struct {
 // commit did not happen and they stay pending for this flush. Retrying
 // without this check would commit the same rows twice.
 func (s *Store) resolveCommit(ctx context.Context, conn *sql.Conn) error {
+	_, _, err := s.resolveCommitOutcome(ctx, conn)
+	return err
+}
+
+func (s *Store) resolveCommitOutcome(ctx context.Context, conn *sql.Conn) (landed bool, snap int64, err error) {
 	s.mu.Lock()
 	u := s.unresolved
 	s.mu.Unlock()
 	if u == nil {
-		return nil
+		return false, 0, nil
 	}
-	snap, err := commitSnapshot(ctx, conn, u.pre, u.token)
+	snap, err = commitSnapshot(ctx, conn, u.pre, u.token)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		s.mu.Lock()
 		s.unresolved, s.committing = nil, false
 		s.mu.Unlock()
 		s.log.Warn("earlier flush commit did not land; retrying its generations", "generations", u.n)
-		return nil
+		return false, 0, nil
 	case err != nil:
-		return fmt.Errorf("resolve earlier flush commit: %w", err)
+		return false, 0, fmt.Errorf("resolve earlier flush commit: %w", err)
 	}
 	s.mu.Lock()
 	gens := append([]*gen(nil), s.pending[:u.n]...)
 	s.mu.Unlock()
 	s.markFlushed(ctx, u.pre, snap, gens)
 	s.log.Warn("earlier flush commit landed despite its error", "generations", u.n, "snapshot", snap)
-	return nil
+	return true, snap, nil
+}
+
+// trySettleUnresolved immediately probes the catalog on a fresh connection so
+// a rejected or already-landed commit clears s.committing right away instead
+// of blocking /internal/v1/hot until the next flush tick.
+func (s *Store) trySettleUnresolved(ctx context.Context) (settled, landed bool, snap int64) {
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	conn, err := s.DB.Conn(rctx)
+	if err != nil {
+		return false, false, 0
+	}
+	defer conn.Close()
+	ok, sn, err := s.resolveCommitOutcome(rctx, conn)
+	if err != nil {
+		return false, false, 0
+	}
+	return true, ok, sn
 }
 
 // commitSnapshot returns the snapshot id of the flush commit tagged token.
@@ -284,10 +343,10 @@ func (s *Store) rotatePending(ctx context.Context) ([]*gen, error) {
 	return gens, nil
 }
 
-func (s *Store) commitFlushGens(ctx context.Context, conn *sql.Conn, pre int64, gens []*gen) (int64, int64, error) {
+func (s *Store) commitFlushGens(ctx context.Context, conn *sql.Conn, pre int64, gens []*gen) (int64, int64, bool, error) {
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, false, err
 	}
 	// Tag the commit so its snapshot id can be found exactly afterwards:
 	// reading current_snapshot() after the commit would return a later id
@@ -305,14 +364,14 @@ func (s *Store) commitFlushGens(ctx context.Context, conn *sql.Conn, pre int64, 
 	}
 	if _, err := tx.ExecContext(ctx, tag.String()); err != nil {
 		tx.Rollback()
-		return 0, 0, fmt.Errorf("tag flush commit: %w", err)
+		return 0, 0, false, fmt.Errorf("tag flush commit: %w", err)
 	}
 	var rows int64
 	for _, g := range gens {
 		for _, t := range orderedTables(g) {
 			if err := s.flushTable(ctx, tx, g, t); err != nil {
 				tx.Rollback()
-				return 0, 0, fmt.Errorf("flush %s: %w", t.Name, err)
+				return 0, 0, false, fmt.Errorf("flush %s: %w", t.Name, err)
 			}
 		}
 		rows += g.rows
@@ -322,7 +381,7 @@ func (s *Store) commitFlushGens(ctx context.Context, conn *sql.Conn, pre int64, 
 	// generations is appended.)
 	if err := s.publishLate(ctx); err != nil {
 		tx.Rollback()
-		return 0, 0, err
+		return 0, 0, false, err
 	}
 	// From here until the generations are marked, a query could pin the new
 	// snapshot while they still look unflushed. committing makes Acquire pin
@@ -330,25 +389,32 @@ func (s *Store) commitFlushGens(ctx context.Context, conn *sql.Conn, pre int64, 
 	s.mu.Lock()
 	s.committing, s.preCommit = true, pre
 	s.mu.Unlock()
-	err = tx.Commit()
+	if flushBeforeCommit != nil {
+		err = flushBeforeCommit(tx)
+	} else {
+		err = tx.Commit()
+	}
 	if flushCommitted != nil {
 		err = flushCommitted(err)
 	}
 	if err != nil {
-		// The catalog may have committed anyway. Keep committing set and
-		// let the next flush look the token up before it commits again.
 		s.setUnresolved(token, pre, len(gens))
-		return 0, 0, fmt.Errorf("flush commit (outcome unknown, resolved by the next flush): %w", err)
+		if isRetryableFlushConflict(err) {
+			if settled, landed, snap := s.trySettleUnresolved(ctx); settled && landed {
+				return rows, snap, true, nil
+			}
+		}
+		return 0, 0, false, fmt.Errorf("flush commit (outcome unknown, resolved by the next flush): %w", err)
 	}
 	snap, err := commitSnapshot(ctx, conn, pre, token)
 	if err != nil {
-		// Committed, but without the snapshot id these generations cannot be
-		// hidden from readers safely. Readers keep pinning pre (the rows come
-		// from the hot tables) until the next flush resolves the id.
 		s.setUnresolved(token, pre, len(gens))
-		return 0, 0, fmt.Errorf("read snapshot after flush (resolved by the next flush): %w", err)
+		if settled, landed, rsnap := s.trySettleUnresolved(ctx); settled && landed {
+			return rows, rsnap, true, nil
+		}
+		return 0, 0, false, fmt.Errorf("read snapshot after flush (resolved by the next flush): %w", err)
 	}
-	return rows, snap, nil
+	return rows, snap, false, nil
 }
 
 func (s *Store) setUnresolved(token string, pre int64, n int) {
@@ -359,10 +425,14 @@ func (s *Store) setUnresolved(token string, pre int64, n int) {
 
 func (s *Store) cleanupFlushedWAL(gens []*gen) {
 	// The catalog now names these segments; replay would skip them, so a
-	// removal that fails or never happens only costs disk until restart.
+	// removal that fails or never happens only costs disk/memory until restart.
 	for _, g := range gens {
+		sb := s.signals[g.signal]
+		if sb == nil || sb.wal == nil {
+			continue
+		}
 		for _, seg := range g.walSegs {
-			if err := os.Remove(filepath.Join(s.walOpts.dir, g.signal, seg+".wal")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			if err := sb.wal.removeSegment(seg); err != nil {
 				s.log.Warn("remove wal segment", "signal", g.signal, "segment", seg, "err", err)
 			}
 		}
@@ -385,6 +455,10 @@ func (s *Store) updateFlushedSeriesIndex(ctx context.Context, pre, snap int64, g
 		}
 	}
 }
+
+// flushBeforeCommit is a test hook that replaces tx.Commit when set, e.g. to
+// roll back and simulate an optimistic concurrency conflict in the catalog.
+var flushBeforeCommit func(*sql.Tx) error
 
 // flushCommitted is a test hook run right after a flush commit, before the
 // flush resolves its snapshot id. It gets the commit's error and returns

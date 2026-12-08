@@ -342,13 +342,23 @@ func (sn *Snapshot) HistogramMetricNames(ctx context.Context, tenant string) ([]
 	if err := sn.s.series.catchUp(ctx, sn.s.DB, sn.Version); err != nil {
 		return nil, err
 	}
+	if sn.s.histSync != nil {
+		if err := sn.s.histSync.sync(ctx, sn.s.series); err != nil && sn.s.log != nil {
+			sn.s.log.Warn("sync hot histogram metric names", "err", err)
+		}
+	}
 	return sn.s.series.histogramNames(tenant), nil
 }
 
 // NoteHistogramMetric records a native-histogram metric name with the series
 // index. Writers call it for accepted histogram series; it is a no-op on a
 // process without the index.
-func (s *Store) NoteHistogramMetric(tenant, metric string) { s.series.noteHistogram(tenant, metric) }
+func (s *Store) NoteHistogramMetric(tenant, metric string) {
+	s.series.noteHistogram(tenant, metric)
+	if s.histSync != nil {
+		s.histSync.note(tenant, metric)
+	}
+}
 
 // HasHistogramMetrics is the in-memory check used to keep the results cache
 // away from histogram queries. It may be behind a foreign flush; the query

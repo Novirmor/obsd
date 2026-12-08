@@ -33,6 +33,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/klauspost/compress/s2"
+
 	"github.com/novirmor/obsd/internal/config"
 	"github.com/novirmor/obsd/internal/envvar"
 )
@@ -45,13 +47,26 @@ var castagnoli = crc32.MakeTable(crc32.Castagnoli)
 // as a torn tail, so one that was written could never be read back.
 var walMaxRecord = 256 << 20 // a variable for tests
 
+// walSink is the persistence backend for hot-buffer write-ahead segments.
+// Local disk uses *walWriter; split Valkey WAL uses *redisWALWriter.
+type walSink interface {
+	start() (string, error)
+	write(payloads [][]byte) error
+	failure() error
+	fail(err error)
+	startSync()
+	close() error
+	removeSegment(seg string) error
+}
+
 // walOptions come from the environment; a config field would change the
 // -print-config output.
 // The WAL is on by default for processes with the ingest role (see
-// walDefaultDir); OBSD_WAL_DIR=off turns it off.
+// walDefaultDir); OBSD_WAL_DIR=off or OBSD_WAL_BACKEND=off turns it off.
 type walOptions struct {
-	dir  string // empty: no WAL
-	sync walSync
+	dir     string // empty: no local WAL
+	sync    walSync
+	backend string
 }
 
 type walSync int
@@ -66,9 +81,13 @@ const (
 const walSyncEvery = 10 * time.Millisecond
 
 func walOptionsFromEnv(cfg *config.Config) (walOptions, error) {
-	o := walOptions{dir: os.Getenv("OBSD_WAL_DIR")}
+	backend, err := envvar.Enum("OBSD_WAL_BACKEND", "auto", "auto", "local", "redis", "off")
+	if err != nil {
+		return walOptions{}, err
+	}
+	o := walOptions{dir: os.Getenv("OBSD_WAL_DIR"), backend: backend}
 	switch {
-	case o.dir == "off":
+	case o.dir == "off" || backend == "off":
 		o.dir = ""
 	case o.dir == "" && cfg.HasRole("ingest"):
 		o.dir = walDefaultDir(cfg)
@@ -344,6 +363,14 @@ func (w *walWriter) startSync() {
 
 func (w *walWriter) path(seg string) string { return filepath.Join(w.dir, seg+".wal") }
 
+func (w *walWriter) removeSegment(seg string) error {
+	err := os.Remove(w.path(seg))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
 // start opens a new, empty segment and returns its id.
 func (w *walWriter) start() (string, error) {
 	w.syncMu.Lock()
@@ -438,4 +465,43 @@ func (w *walWriter) write(payloads [][]byte) error {
 		w.buf = nil // do not pin a burst's buffer
 	}
 	return nil
+}
+
+// EncodeBatchWire encodes b into an S2-compressed wire frame for peer forwarding.
+func EncodeBatchWire(b *Batch) ([]byte, error) {
+	raw, err := encodeBatch([]byte{walVersion}, b)
+	if err != nil {
+		return nil, err
+	}
+	return s2.Encode(nil, raw), nil
+}
+
+// DecodeBatchWire decodes an S2-compressed wire frame produced by EncodeBatchWire.
+func DecodeBatchWire(frame []byte, signal string) (*Batch, error) {
+	n, err := s2.DecodedLen(frame)
+	if err != nil {
+		return nil, fmt.Errorf("wire batch length: %w", err)
+	}
+	if n > walMaxRecord {
+		return nil, fmt.Errorf("wire batch too large (%d > %d)", n, walMaxRecord)
+	}
+	raw, err := s2.Decode(nil, frame)
+	if err != nil {
+		return nil, fmt.Errorf("wire batch decompress: %w", err)
+	}
+	if len(raw) < 1 || raw[0] != walVersion {
+		return nil, fmt.Errorf("unsupported wire batch version")
+	}
+	tables := map[string]*Table{}
+	for _, tb := range SignalTables(signal) {
+		tables[tb.Name] = tb
+	}
+	batches, err := decodeBatches(raw, tables)
+	if err != nil {
+		return nil, fmt.Errorf("wire batch decode: %w", err)
+	}
+	if len(batches) == 0 {
+		return &Batch{}, nil
+	}
+	return batches[0], nil
 }

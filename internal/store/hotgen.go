@@ -13,6 +13,21 @@ import (
 
 // newGen creates fresh hot tables and appenders for a signal. Caller holds sb.mu (or is in Open).
 func (s *Store) newGen(ctx context.Context, sb *signalBuf) error {
+	g, err := s.newScratchGen(ctx, sb)
+	if err != nil {
+		return err
+	}
+	sb.cur = g
+	s.mu.Lock()
+	s.live = append(s.live, g)
+	s.mu.Unlock()
+	return nil
+}
+
+// newScratchGen creates a generation's in-memory hot tables without adding it
+// to s.live (used by orphan WAL takeover before committing directly to lake).
+func (s *Store) newScratchGen(ctx context.Context, sb *signalBuf) (*gen, error) {
+	_ = ctx
 	s.mu.Lock()
 	s.genSeq++
 	id := s.genSeq
@@ -23,14 +38,22 @@ func (s *Store) newGen(ctx context.Context, sb *signalBuf) error {
 			continue // created with its first row (see appendBatch)
 		}
 		if err := s.createHotTable(sb, g, t); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	sb.cur = g
-	s.mu.Lock()
-	s.live = append(s.live, g)
-	s.mu.Unlock()
-	return nil
+	return g, nil
+}
+
+func (s *Store) dropGenTables(ctx context.Context, g *gen) {
+	if g == nil {
+		return
+	}
+	for t, name := range g.names {
+		_, _ = s.DB.ExecContext(ctx, dropHotSQL(name).String())
+		for _, c := range t.dictColumns() {
+			_, _ = s.DB.ExecContext(ctx, dropHotSQL(dictName(name, c.Name)).String())
+		}
+	}
 }
 
 // createHotTable creates t's hot table, dictionaries and appenders in g.

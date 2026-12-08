@@ -25,6 +25,11 @@ services:
     environment:
       OBSD_REDIS_ADDR: valkey:6379
       OBSD_WAL_DIR: /data/wal
+      # For multi-ingester HA: set a per-replica OBSD_ADVERTISE_URL (e.g.
+      # http://ingester-1:9090), OBSD_WAL_BACKEND=redis (auto-enabled on
+      # postgres+Valkey), and scale ingester replicas behind a load balancer.
+      OBSD_ADVERTISE_URL: http://ingester:9090
+      OBSD_WAL_BACKEND: auto
     ports: ["19090:9090", "14317:4317", "14318:4318"]
     volumes:
       - ingester-data:/data

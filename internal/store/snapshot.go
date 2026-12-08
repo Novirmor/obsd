@@ -5,8 +5,10 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sync"
 
 	"github.com/novirmor/obsd/internal/sqlb"
@@ -23,6 +25,27 @@ type Snapshot struct {
 
 	remoteMu sync.Mutex
 	remote   map[remoteKey]*remoteRel // fetched remote hot data, see remotehot.go
+	warnings []string
+}
+
+// Warnings returns any non-fatal read warnings (such as partial hot reads when
+// an ingester remained unreachable past OBSD_HOT_READ_WAIT).
+func (sn *Snapshot) Warnings() []string {
+	sn.remoteMu.Lock()
+	defer sn.remoteMu.Unlock()
+	if len(sn.warnings) == 0 {
+		return nil
+	}
+	return append([]string(nil), sn.warnings...)
+}
+
+func (sn *Snapshot) addWarning(w string) {
+	if w == "" {
+		return
+	}
+	if !slices.Contains(sn.warnings, w) {
+		sn.warnings = append(sn.warnings, w)
+	}
 }
 
 // Acquire pins a read view. Callers must Release it.
@@ -40,6 +63,13 @@ func (s *Store) Acquire(ctx context.Context, signals ...string) (*Snapshot, erro
 	if err := s.publishLate(ctx); err != nil { // before local readers see the rows
 		return nil, err
 	}
+	var orphansPending bool
+	if s.cluster != nil && s.cfg.HasRole("query") && !s.cfg.HasRole("ingest") {
+		orphansPending = s.waitForOrphans(ctx)
+		if orphansPending && s.hotReadStrict {
+			return nil, errors.New("partial hot read: orphaned ingester WAL takeover did not finish within OBSD_HOT_READ_WAIT")
+		}
+	}
 	var v int64
 	if err := s.DB.QueryRowContext(ctx, currentSnapshotSQL).Scan(&v); err != nil {
 		return nil, fmt.Errorf("current snapshot: %w", err)
@@ -50,6 +80,10 @@ func (s *Store) Acquire(ctx context.Context, signals ...string) (*Snapshot, erro
 		v = s.preCommit
 	}
 	sn := &Snapshot{s: s, Version: v}
+	if orphansPending {
+		s.hotReadPartial.Add(1)
+		sn.addWarning("partial hot read: orphaned ingester WAL takeover still pending")
+	}
 	for _, g := range s.live {
 		if g.flushedAt == 0 || g.flushedAt > v {
 			g.refs++
@@ -91,14 +125,20 @@ func (sn *Snapshot) SampleValuesByID(lakePredicate sqlb.SQL) sqlb.SQL {
 var sampleValueCols = sqlb.Fmt("tenant_id, series_id, ts, value")
 
 func (sn *Snapshot) sampleValuesByID(ctx context.Context, lakePredicate sqlb.SQL, fromNs int64, f RemoteFilter) sqlb.SQL {
-	parts := []sqlb.SQL{sqlb.Fmt("(SELECT %s FROM lake.metrics_samples AT (VERSION => %s) WHERE %s", sampleValueCols, sqlb.Int(sn.Version), lakePredicate)}
+	f.Raw = true // only the value columns are read
+	// Fetch remote hot parts first so any wait-and-retry takeover updates
+	// sn.Version before formatting the lake AT (VERSION => ...) scan.
+	remote := sn.remoteParts(ctx, MetricsSamples, fromNs, sampleValueCols, f)
+	sn.remoteMu.Lock()
+	ver := sn.Version
+	sn.remoteMu.Unlock()
+	parts := []sqlb.SQL{sqlb.Fmt("(SELECT %s FROM lake.metrics_samples AT (VERSION => %s) WHERE %s", sampleValueCols, sqlb.Int(ver), lakePredicate)}
 	for _, g := range sn.gens {
 		if name, ok := g.names[MetricsSamples]; ok {
 			parts = append(parts, sqlb.Fmt(" UNION ALL SELECT %s FROM memory.main.%s", sampleValueCols, sqlb.Ident(name)))
 		}
 	}
-	f.Raw = true // only the value columns are read
-	for _, p := range sn.remoteParts(ctx, MetricsSamples, fromNs, sampleValueCols, f) {
+	for _, p := range remote {
 		parts = append(parts, sqlb.Fmt(" UNION ALL %s", p))
 	}
 	parts = append(parts, sqlb.Fmt(")"))
@@ -120,8 +160,11 @@ func (sn *Snapshot) FromWithFilter(ctx context.Context, t *Table, fromNs int64, 
 
 // lakeAndHot is (lake scan of t at the pinned version UNION ALL each hot part).
 func (sn *Snapshot) lakeAndHot(t *Table, hot []sqlb.SQL) sqlb.SQL {
+	sn.remoteMu.Lock()
+	ver := sn.Version
+	sn.remoteMu.Unlock()
 	parts := make([]sqlb.SQL, 0, len(hot)+2)
-	parts = append(parts, sqlb.Fmt("(SELECT %s FROM lake.%s AT (VERSION => %s)", t.lakeProjection(), t.ident(), sqlb.Int(sn.Version)))
+	parts = append(parts, sqlb.Fmt("(SELECT %s FROM lake.%s AT (VERSION => %s)", t.lakeProjection(), t.ident(), sqlb.Int(ver)))
 	for _, p := range hot {
 		parts = append(parts, sqlb.Fmt(" UNION ALL %s", p))
 	}

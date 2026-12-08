@@ -1,0 +1,111 @@
+# Isolated 3-ingester + 2-querier HA chaos test stack. Invoked by split_ha.py
+# with a unique Compose project and an image built from the current tree.
+services:
+  rustfs:
+    image: rustfs/rustfs:1.0.6
+    command: ["/data"]
+    environment:
+      RUSTFS_ACCESS_KEY: obsadmin
+      RUSTFS_SECRET_KEY: obsadmin123
+    volumes: [rustfs-data:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9000/health || exit 1"]
+      interval: 3s
+      retries: 30
+  postgres:
+    image: postgres:17-alpine
+    environment: {POSTGRES_USER: ducklake, POSTGRES_PASSWORD: ducklake, POSTGRES_DB: ducklake}
+    volumes: [pg-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ducklake"]
+      interval: 2s
+      retries: 30
+  valkey:
+    image: valkey/valkey:8.1.12-alpine
+    command: ["valkey-server", "--maxmemory", "256mb", "--maxmemory-policy", "volatile-lru", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 2s
+      retries: 30
+
+  ingester-1:
+    image: ${OBSD_HA_IMAGE:?set the obsd image}
+    command: ["-config", "/etc/obsd/compose-large.yaml", "-roles", "ingest,compact"]
+    environment:
+      OBSD_REDIS_ADDR: "valkey:6379"
+      OBSD_ADVERTISE_URL: "http://ingester-1:9090"
+      OBSD_NODE_ID: "ingester-1"
+      OBSD_WAL_BACKEND: "redis"
+      OBSD_LEASE_HEARTBEAT: "300ms"
+      OBSD_LEASE_TTL: "1500ms"
+      OBSD_PEER_FORWARD: "on"
+      OBSD_HOT_GRACE: "5s"
+    volumes: ["./split-redis-config.yaml:/etc/obsd/compose-large.yaml:ro"]
+    ports: ["127.0.0.1::9090"]
+    depends_on: {rustfs: {condition: service_healthy}, postgres: {condition: service_healthy}, valkey: {condition: service_healthy}}
+
+  ingester-2:
+    image: ${OBSD_HA_IMAGE:?set the obsd image}
+    command: ["-config", "/etc/obsd/compose-large.yaml", "-roles", "ingest,compact"]
+    environment:
+      OBSD_REDIS_ADDR: "valkey:6379"
+      OBSD_ADVERTISE_URL: "http://ingester-2:9090"
+      OBSD_NODE_ID: "ingester-2"
+      OBSD_WAL_BACKEND: "redis"
+      OBSD_LEASE_HEARTBEAT: "300ms"
+      OBSD_LEASE_TTL: "1500ms"
+      OBSD_PEER_FORWARD: "on"
+      OBSD_HOT_GRACE: "5s"
+    volumes: ["./split-redis-config.yaml:/etc/obsd/compose-large.yaml:ro"]
+    ports: ["127.0.0.1::9090"]
+    depends_on: {rustfs: {condition: service_healthy}, postgres: {condition: service_healthy}, valkey: {condition: service_healthy}}
+
+  ingester-3:
+    image: ${OBSD_HA_IMAGE:?set the obsd image}
+    command: ["-config", "/etc/obsd/compose-large.yaml", "-roles", "ingest,compact"]
+    environment:
+      OBSD_REDIS_ADDR: "valkey:6379"
+      OBSD_ADVERTISE_URL: "http://ingester-3:9090"
+      OBSD_NODE_ID: "ingester-3"
+      OBSD_WAL_BACKEND: "redis"
+      OBSD_LEASE_HEARTBEAT: "300ms"
+      OBSD_LEASE_TTL: "1500ms"
+      OBSD_PEER_FORWARD: "on"
+      OBSD_HOT_GRACE: "5s"
+    volumes: ["./split-redis-config.yaml:/etc/obsd/compose-large.yaml:ro"]
+    ports: ["127.0.0.1::9090"]
+    depends_on: {rustfs: {condition: service_healthy}, postgres: {condition: service_healthy}, valkey: {condition: service_healthy}}
+
+  querier-1:
+    image: ${OBSD_HA_IMAGE:?set the obsd image}
+    command: ["-config", "/etc/obsd/compose-large.yaml", "-roles", "query"]
+    environment:
+      OBSD_REDIS_ADDR: "valkey:6379"
+      OBSD_LEASE_TTL: "1500ms"
+      OBSD_HOT_READ_WAIT: "4s"
+      OBSD_HOT_READ_STRICT: "off"
+    volumes: ["./split-redis-config.yaml:/etc/obsd/compose-large.yaml:ro"]
+    ports: ["127.0.0.1::9090"]
+    depends_on:
+      ingester-1: {condition: service_healthy}
+      ingester-2: {condition: service_healthy}
+      ingester-3: {condition: service_healthy}
+
+  querier-2:
+    image: ${OBSD_HA_IMAGE:?set the obsd image}
+    command: ["-config", "/etc/obsd/compose-large.yaml", "-roles", "query"]
+    environment:
+      OBSD_REDIS_ADDR: "valkey:6379"
+      OBSD_LEASE_TTL: "1500ms"
+      OBSD_HOT_READ_WAIT: "4s"
+      OBSD_HOT_READ_STRICT: "off"
+    volumes: ["./split-redis-config.yaml:/etc/obsd/compose-large.yaml:ro"]
+    ports: ["127.0.0.1::9090"]
+    depends_on:
+      ingester-1: {condition: service_healthy}
+      ingester-2: {condition: service_healthy}
+      ingester-3: {condition: service_healthy}
+
+volumes:
+  rustfs-data:
+  pg-data:

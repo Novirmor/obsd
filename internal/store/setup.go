@@ -154,8 +154,26 @@ func (s *Store) applyLakeOptions(ctx context.Context) {
 	}
 }
 
+func isMigrateConflict(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "transaction conflict") || strings.Contains(msg, "already")
+}
+
 func (s *Store) migrate(ctx context.Context) error {
 	for _, t := range AllTables {
+		if err := s.migrateTable(ctx, t); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) migrateTable(ctx context.Context, t *Table) error {
+	var lastErr error
+	for attempt := range 8 {
 		var n int
 		err := s.DB.QueryRowContext(ctx,
 			"SELECT count(*) FROM duckdb_tables() WHERE database_name = 'lake' AND table_name = ?", t.Name).Scan(&n)
@@ -163,19 +181,28 @@ func (s *Store) migrate(ctx context.Context) error {
 			return err
 		}
 		if n > 0 {
-			continue
+			return nil
 		}
 		if _, err := s.DB.ExecContext(ctx, t.lakeDDL().String()); err != nil {
+			if isMigrateConflict(err) && attempt < 7 {
+				lastErr = err
+				time.Sleep(100 * time.Millisecond)
+				continue
+			}
 			return fmt.Errorf("create %s: %w", t.Name, err)
 		}
 		if t.PartitionBy != "" {
 			if _, err := s.DB.ExecContext(ctx, sqlb.Fmt("ALTER TABLE lake.%s SET PARTITIONED BY (%s)", t.ident(), t.partitionBy()).String()); err != nil {
+				if isMigrateConflict(err) {
+					return nil
+				}
 				return fmt.Errorf("partition %s: %w", t.Name, err)
 			}
 		}
 		s.log.Info("created lake table", "table", t.Name)
+		return nil
 	}
-	return nil
+	return fmt.Errorf("create %s: %w", t.Name, lastErr)
 }
 
 func ensureBucket(ctx context.Context, c config.S3Config) error {

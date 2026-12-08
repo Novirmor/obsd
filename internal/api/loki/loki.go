@@ -110,20 +110,22 @@ func (a *API) push(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if n > 0 {
-		if err := a.Ingest.Store.Append(store.SignalLogs, b); err != nil {
+		if err := a.Ingest.WriteLogs(r.Context(), b, n); err != nil {
 			code := http.StatusServiceUnavailable
 			switch {
-			case errors.Is(err, store.ErrInvalidUTF8):
+			case errors.Is(err, store.ErrInvalidUTF8), errors.Is(err, ingest.ErrBadRequest):
 				code = http.StatusBadRequest
 			case errors.Is(err, store.ErrRequestTooLarge):
 				code = http.StatusRequestEntityTooLarge
+			case errors.Is(err, ingest.ErrLimited):
+				code = http.StatusTooManyRequests
+				w.Header().Set("Retry-After", "1")
 			case errors.Is(err, store.ErrBacklog):
 				w.Header().Set("Retry-After", ingest.BacklogRetryAfter)
 			}
 			http.Error(w, err.Error(), code)
 			return
 		}
-		a.Ingest.Stats.LogLines.Add(int64(n))
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
