@@ -32,7 +32,24 @@ type lateBackend interface {
 	invalidateAll(ctx context.Context) error
 }
 
-const lateMarksMax = 1 << 20 // series with marks; past it, invalidate all and start over
+const (
+	lateMarksMax     = 1 << 20 // series with marks; past it, invalidate all and start over
+	maxPooledLateIDs = 16384
+)
+
+var lateIDsPool = sync.Pool{
+	New: func() any {
+		s := make([]uint64, 0, 256)
+		return &s
+	},
+}
+
+func putLateIDs(bp *[]uint64, ids []uint64) {
+	if cap(ids) <= maxPooledLateIDs {
+		*bp = ids[:0]
+		lateIDsPool.Put(bp)
+	}
+}
 
 type lateMarks struct {
 	lateMs  atomic.Int64 // 0: marks off
@@ -98,7 +115,8 @@ func (s *Store) markLate(b *Batch) error {
 		return nil
 	}
 	bound := time.Now().UnixMilli() - lateMs
-	var ids []uint64
+	bp := lateIDsPool.Get().(*[]uint64)
+	ids := (*bp)[:0]
 	for _, p := range b.Samples {
 		if p.T < bound {
 			ids = append(ids, p.SeriesID)
@@ -123,6 +141,7 @@ func (s *Store) markLate(b *Batch) error {
 		}
 	}
 	if len(ids) == 0 {
+		putLateIDs(bp, ids)
 		return nil
 	}
 	if s.late.deferred {
@@ -131,9 +150,12 @@ func (s *Store) markLate(b *Batch) error {
 			s.late.pending[id] = struct{}{}
 		}
 		s.late.mu.Unlock()
+		putLateIDs(bp, ids)
 		return nil
 	}
-	return s.late.backend.mark(context.Background(), ids)
+	err := s.late.backend.mark(context.Background(), ids)
+	putLateIDs(bp, ids)
+	return err
 }
 
 // retryLate publishes marks left pending by a failed publishLate, so they
@@ -232,7 +254,7 @@ func (m *localMarks) mark(_ context.Context, ids []uint64) error {
 		m.all = m.last
 		return nil
 	}
-	for _, id := range dedupe(ids) {
+	for _, id := range ids {
 		m.series[id] = m.last
 	}
 	return nil

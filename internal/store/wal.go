@@ -28,6 +28,7 @@ import (
 	"hash/crc32"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -440,7 +441,11 @@ func (w *walWriter) write(payloads [][]byte) error {
 		w.fail(err)
 		return err
 	}
-	rec := w.buf[:0]
+	need := 0
+	for _, p := range payloads {
+		need += 8 + len(p)
+	}
+	rec := slices.Grow(w.buf[:0], need)
 	for _, p := range payloads {
 		rec = binary.LittleEndian.AppendUint32(rec, uint32(len(p)))
 		rec = binary.LittleEndian.AppendUint32(rec, crc32.Checksum(p, castagnoli))

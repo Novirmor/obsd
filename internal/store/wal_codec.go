@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/novirmor/obsd/internal/model"
@@ -38,6 +39,7 @@ const walVersion = 2
 
 // encodeBatch appends b to buf.
 func encodeBatch(buf []byte, b *Batch) ([]byte, error) {
+	buf = slices.Grow(buf, len(b.SampleTenant)+16+len(b.Samples)*25)
 	buf = appendString(buf, b.SampleTenant)
 	buf = binary.AppendUvarint(buf, uint64(len(b.Samples)))
 	for _, p := range b.Samples {

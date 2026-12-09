@@ -14,6 +14,9 @@ import (
 // attrLabels flattens an attribute map into a sorted label set. Complex
 // values (maps, slices) are encoded as JSON strings.
 func attrLabels(m pcommon.Map) model.Labels {
+	if m.Len() == 0 {
+		return nil
+	}
 	ls := make(model.Labels, 0, m.Len())
 	m.Range(func(k string, v pcommon.Value) bool {
 		s := v.AsString()
@@ -22,6 +25,9 @@ func attrLabels(m pcommon.Map) model.Labels {
 		}
 		return true
 	})
+	if len(ls) <= 1 {
+		return ls
+	}
 	return ls.Normalize()
 }
 
@@ -53,10 +59,15 @@ func statusCode(c ptrace.StatusCode) string {
 
 // ConvertTraces turns OTLP traces into span rows.
 func ConvertTraces(tenant string, td ptrace.Traces) (*store.Batch, int) {
-	var b store.Batch
+	total := td.SpanCount()
+	b := store.Batch{
+		Rows: map[*store.Table][][]any{
+			store.Spans: make([][]any, 0, total),
+		},
+	}
 	// One page backs every row of the request: the store keeps rows as
 	// []any, and one allocation per request beats one per span.
-	page := make([]any, 0, td.SpanCount()*store.SpanRowLen)
+	page := make([]any, 0, total*store.SpanRowLen)
 	var evbuf, lkbuf []byte
 	var r store.SpanRecord
 	n := 0
@@ -71,6 +82,9 @@ func ConvertTraces(tenant string, td ptrace.Traces) (*store.Batch, int) {
 		sss := rs.ScopeSpans()
 		for j := 0; j < sss.Len(); j++ {
 			ss := sss.At(j)
+			scopeName := ss.Scope().Name()
+			scopeVer := ss.Scope().Version()
+			tmpl := store.NewSpanScopeRowTemplate(tenant, svc, scopeName, scopeVer, res)
 			spans := ss.Spans()
 			for k := 0; k < spans.Len(); k++ {
 				sp := spans.At(k)
@@ -86,8 +100,8 @@ func ConvertTraces(tenant string, td ptrace.Traces) (*store.Batch, int) {
 					End:           sp.EndTimestamp().AsTime(),
 					StatusCode:    statusCode(sp.Status().Code()),
 					StatusMessage: sp.Status().Message(),
-					ScopeName:     ss.Scope().Name(),
-					ScopeVersion:  ss.Scope().Version(),
+					ScopeName:     scopeName,
+					ScopeVersion:  scopeVer,
 					ResourceAttrs: res,
 					Attrs:         attrLabels(sp.Attributes()),
 				}
@@ -111,7 +125,7 @@ func ConvertTraces(tenant string, td ptrace.Traces) (*store.Batch, int) {
 					r.LinksJSON = ""
 				}
 				var row []any
-				page, row = store.AppendSpanRow(page, &r)
+				page, row = tmpl.Append(page, &r)
 				b.Add(store.Spans, row)
 				b.Bytes += int64(200 + len(r.Name) + res.Size() + r.Attrs.Size() + len(r.EventsJSON) + len(r.LinksJSON))
 				n++
