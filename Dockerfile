@@ -4,7 +4,9 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
-ARG VERSION=dev
+# VERSION empty: keep the release in internal/server.Version (examples and
+# compose stacks build without it).
+ARG VERSION=
 # PGO: the default `auto` picks up cmd/obsd/default.pgo when it exists.
 # `task pgo-ab` builds the A/B pair with --build-arg PGO=off / default.
 ARG PGO=auto
@@ -12,9 +14,10 @@ ARG PGO=auto
 # DuckDB's C++ frames and `pprof -list`/`-disasm` work (`task image-debug`).
 ARG DEBUGINFO=0
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    LDFLAGS="-s -w -X github.com/novirmor/obsd/internal/server.Version=${VERSION}"; \
-    if [ "${DEBUGINFO}" = "1" ]; then \
-        LDFLAGS="-X github.com/novirmor/obsd/internal/server.Version=${VERSION}"; \
+    LDFLAGS="-s -w"; \
+    if [ "${DEBUGINFO}" = "1" ]; then LDFLAGS=""; fi; \
+    if [ -n "${VERSION}" ]; then \
+        LDFLAGS="${LDFLAGS} -X github.com/novirmor/obsd/internal/server.Version=${VERSION}"; \
     fi; \
     CGO_ENABLED=1 go build -tags duckdb_arrow -pgo=${PGO} -ldflags "${LDFLAGS}" -o /out/obsd ./cmd/obsd && \
     go build -ldflags "-s -w" -o /out/obsgen ./cmd/obsgen
