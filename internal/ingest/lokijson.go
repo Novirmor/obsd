@@ -9,6 +9,7 @@ package ingest
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"strconv"
 	"time"
 
@@ -359,15 +360,15 @@ func (s *lokiScanner) labels() (string, error) {
 }
 
 func (s *lokiScanner) values() ([]push.Entry, error) {
-	var entries []push.Entry
 	if err := s.expect('['); err != nil {
 		return nil, err
 	}
 	s.space()
 	if s.i < len(s.b) && s.b[s.i] == ']' {
 		s.i++
-		return entries, nil
+		return nil, nil
 	}
+	entries := make([]push.Entry, 0, 32)
 	for {
 		e, err := s.entry()
 		if err != nil {
@@ -390,14 +391,52 @@ func (s *lokiScanner) values() ([]push.Entry, error) {
 	}
 }
 
+func (s *lokiScanner) parseTimestamp() (int64, error) {
+	s.space()
+	saved := s.i
+	if s.i < len(s.b) && s.b[s.i] == '"' {
+		p := s.i + 1
+		var n int64
+		digits := 0
+		for p < len(s.b) {
+			c := s.b[p]
+			if c >= '0' && c <= '9' {
+				d := int64(c - '0')
+				if n > (math.MaxInt64-d)/10 {
+					break
+				}
+				n = n*10 + d
+				digits++
+				p++
+				continue
+			}
+			if c == '"' && digits > 0 {
+				s.i = p + 1
+				return n, nil
+			}
+			break
+		}
+	}
+	s.i = saved
+	ts, err := s.str()
+	if err != nil {
+		return 0, fmt.Errorf("json: timestamp: %w", err)
+	}
+	ns, err := strconv.ParseInt(ts, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("json: timestamp %q: %w", ts, err)
+	}
+	return ns, nil
+}
+
 func (s *lokiScanner) entry() (push.Entry, error) {
 	var e push.Entry
 	if err := s.expect('['); err != nil {
 		return e, err
 	}
-	ts, err := s.str()
+	ns, err := s.parseTimestamp()
 	if err != nil {
-		return e, fmt.Errorf("json: timestamp: %w", err)
+		return e, err
 	}
 	if err := s.expect(','); err != nil {
 		return e, fmt.Errorf("json: value needs [ts, line]")
@@ -405,10 +444,6 @@ func (s *lokiScanner) entry() (push.Entry, error) {
 	line, err := s.str()
 	if err != nil {
 		return e, fmt.Errorf("json: line: %w", err)
-	}
-	ns, err := strconv.ParseInt(ts, 10, 64)
-	if err != nil {
-		return e, fmt.Errorf("json: timestamp %q: %w", ts, err)
 	}
 	e.Timestamp = time.Unix(0, ns)
 	e.Line = line

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
@@ -48,7 +47,32 @@ func LokiLabelName(s string) string {
 
 // NormalizeLevel maps severity names to Loki's detected_level values.
 func NormalizeLevel(s string) string {
-	s = strings.ToLower(strings.TrimSpace(s))
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	var buf [32]byte
+	if len(s) <= len(buf) {
+		ascii := true
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			if c >= 0x80 {
+				ascii = false
+				break
+			}
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			buf[i] = c
+		}
+		if ascii {
+			return normalizeLowerLevel(string(buf[:len(s)]))
+		}
+	}
+	return normalizeLowerLevel(strings.ToLower(s))
+}
+
+func normalizeLowerLevel(s string) string {
 	switch {
 	case s == "":
 		return ""
@@ -86,18 +110,133 @@ func levelFromNumber(n int32) string {
 	return "critical"
 }
 
-var (
-	levelRe     = regexp.MustCompile(`(?i)(?:\blevel|\blvl|\bseverity)["']?\s*[=:]\s*["']?([a-zA-Z]+)`)
-	levelWordRe = regexp.MustCompile(`\b(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|ERR|FATAL|CRITICAL|PANIC)\b`)
-)
+func isWordByte(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+}
+
+func isRE2Space(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r'
+}
+
+func isASCIIAlpha(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+func hasFoldPrefixAt(s string, i int, lower string) bool {
+	if i+len(lower) > len(s) {
+		return false
+	}
+	for j := 0; j < len(lower); j++ {
+		c := s[i+j]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != lower[j] {
+			return false
+		}
+	}
+	return true
+}
+
+func matchLevelFieldAt(line string, i int) (string, bool) {
+	if i > 0 && isWordByte(line[i-1]) {
+		return "", false
+	}
+	var kwLen int
+	switch {
+	case hasFoldPrefixAt(line, i, "level"):
+		kwLen = 5
+	case hasFoldPrefixAt(line, i, "severity"):
+		kwLen = 8
+	case hasFoldPrefixAt(line, i, "lvl"):
+		kwLen = 3
+	default:
+		return "", false
+	}
+	p := i + kwLen
+	if p < len(line) && (line[p] == '"' || line[p] == '\'') {
+		p++
+	}
+	for p < len(line) && isRE2Space(line[p]) {
+		p++
+	}
+	if p >= len(line) || (line[p] != '=' && line[p] != ':') {
+		return "", false
+	}
+	p++
+	for p < len(line) && isRE2Space(line[p]) {
+		p++
+	}
+	if p < len(line) && (line[p] == '"' || line[p] == '\'') {
+		p++
+	}
+	start := p
+	for p < len(line) && isASCIIAlpha(line[p]) {
+		p++
+	}
+	if p == start {
+		return "", false
+	}
+	return line[start:p], true
+}
+
+func matchLevelWordAt(line string, i int) (string, bool) {
+	if i > 0 && isWordByte(line[i-1]) {
+		return "", false
+	}
+	rest := line[i:]
+	var kw string
+	switch line[i] {
+	case 'T':
+		kw = "TRACE"
+	case 'D':
+		kw = "DEBUG"
+	case 'I':
+		kw = "INFO"
+	case 'W':
+		if strings.HasPrefix(rest, "WARNING") {
+			kw = "WARNING"
+		} else {
+			kw = "WARN"
+		}
+	case 'E':
+		if strings.HasPrefix(rest, "ERROR") {
+			kw = "ERROR"
+		} else {
+			kw = "ERR"
+		}
+	case 'F':
+		kw = "FATAL"
+	case 'C':
+		kw = "CRITICAL"
+	case 'P':
+		kw = "PANIC"
+	default:
+		return "", false
+	}
+	if !strings.HasPrefix(rest, kw) {
+		return "", false
+	}
+	end := i + len(kw)
+	if end < len(line) && isWordByte(line[end]) {
+		return "", false
+	}
+	return kw, true
+}
 
 // DetectLevel guesses a level from a log line (logfmt/json fields, then keywords).
 func DetectLevel(line string) string {
-	if m := levelRe.FindStringSubmatch(line); m != nil {
-		return NormalizeLevel(m[1])
+	for i := 0; i < len(line); i++ {
+		if c := line[i]; c == 'l' || c == 'L' || c == 's' || c == 'S' {
+			if val, ok := matchLevelFieldAt(line, i); ok {
+				return NormalizeLevel(val)
+			}
+		}
 	}
-	if m := levelWordRe.FindStringSubmatch(line); m != nil {
-		return NormalizeLevel(m[1])
+	for i := 0; i < len(line); i++ {
+		if val, ok := matchLevelWordAt(line, i); ok {
+			return NormalizeLevel(val)
+		}
 	}
 	return "unknown"
 }
@@ -202,10 +341,12 @@ var serviceNameLabels = []string{
 
 // DecodeLokiPush parses a Loki push request (protobuf+snappy or JSON).
 func DecodeLokiPush(r *http.Request, maxBytes int64) (*push.PushRequest, int, error) {
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBytes+1))
-	if err != nil {
+	rawBuf := getRawBuf(r.ContentLength)
+	defer putRawBuf(rawBuf)
+	if _, err := io.Copy(rawBuf, io.LimitReader(r.Body, maxBytes+1)); err != nil {
 		return nil, 0, err
 	}
+	raw := rawBuf.Bytes()
 	if int64(len(raw)) > maxBytes {
 		return nil, 0, fmt.Errorf("request body larger than %d bytes", maxBytes)
 	}
@@ -220,10 +361,13 @@ func DecodeLokiPush(r *http.Request, maxBytes int64) (*push.PushRequest, int, er
 	if err := checkSnappyLen(raw, maxBytes); err != nil {
 		return nil, 0, err
 	}
-	buf, err := snappy.Decode(nil, raw)
+	decPtr := getSnappyBuf()
+	defer putSnappyBuf(decPtr)
+	buf, err := snappy.Decode(*decPtr, raw)
 	if err != nil {
 		return nil, 0, fmt.Errorf("snappy: %w", err)
 	}
+	*decPtr = buf
 	if err := proto.Unmarshal(buf, &req); err != nil {
 		return nil, 0, fmt.Errorf("protobuf: %w", err)
 	}
@@ -253,11 +397,40 @@ func parseLokiStreamLabels(raw string) (stream model.Labels, svc string, streamI
 	return stream, svc, stream.Hash(), nil
 }
 
+var (
+	detectedLevelTrace    = model.Labels{{Name: "detected_level", Value: "trace"}}
+	detectedLevelDebug    = model.Labels{{Name: "detected_level", Value: "debug"}}
+	detectedLevelInfo     = model.Labels{{Name: "detected_level", Value: "info"}}
+	detectedLevelWarn     = model.Labels{{Name: "detected_level", Value: "warn"}}
+	detectedLevelError    = model.Labels{{Name: "detected_level", Value: "error"}}
+	detectedLevelCritical = model.Labels{{Name: "detected_level", Value: "critical"}}
+	detectedLevelUnknown  = model.Labels{{Name: "detected_level", Value: "unknown"}}
+)
+
+func detectedLevelLabels(lvl string) model.Labels {
+	switch lvl {
+	case "trace":
+		return detectedLevelTrace
+	case "debug":
+		return detectedLevelDebug
+	case "info":
+		return detectedLevelInfo
+	case "warn":
+		return detectedLevelWarn
+	case "error":
+		return detectedLevelError
+	case "critical":
+		return detectedLevelCritical
+	case "unknown":
+		return detectedLevelUnknown
+	default:
+		return model.Labels{{Name: "detected_level", Value: lvl}}
+	}
+}
+
 func lokiLogRecord(tenant, svc string, stream model.Labels, streamID uint64, now time.Time, e push.Entry) store.LogRecord {
-	var attrs model.Labels
 	lvl := ""
 	for _, m := range e.StructuredMetadata {
-		attrs = append(attrs, model.Label{Name: m.Name, Value: m.Value})
 		if m.Name == "level" || m.Name == "severity" || m.Name == "detected_level" {
 			lvl = NormalizeLevel(m.Value)
 		}
@@ -268,10 +441,19 @@ func lokiLogRecord(tenant, svc string, stream model.Labels, streamID uint64, now
 	if lvl == "" {
 		lvl = DetectLevel(e.Line)
 	}
-	if attrs.Get("detected_level") == "" {
-		attrs = append(attrs, model.Label{Name: "detected_level", Value: lvl})
+	var attrs model.Labels
+	if len(e.StructuredMetadata) == 0 {
+		attrs = detectedLevelLabels(lvl)
+	} else {
+		attrs = make(model.Labels, 0, len(e.StructuredMetadata)+1)
+		for _, m := range e.StructuredMetadata {
+			attrs = append(attrs, model.Label{Name: m.Name, Value: m.Value})
+		}
+		if attrs.Get("detected_level") == "" {
+			attrs = append(attrs, model.Label{Name: "detected_level", Value: lvl})
+		}
+		attrs = attrs.Normalize()
 	}
-	attrs = attrs.Normalize()
 	return store.LogRecord{
 		Tenant: tenant, Ts: e.Timestamp, ObservedTs: now, StreamID: streamID, ServiceName: svc,
 		SeverityText: lvl, Labels: stream, Attrs: attrs, Body: e.Line,
@@ -281,10 +463,14 @@ func lokiLogRecord(tenant, svc string, stream model.Labels, streamID uint64, now
 
 // ConvertLoki converts a Loki push request into rows.
 func (c *LogsConverter) ConvertLoki(tenant string, req *push.PushRequest) (*store.Batch, int, error) {
-	var b store.Batch
 	lines := 0
 	for _, s := range req.Streams {
 		lines += len(s.Entries)
+	}
+	b := store.Batch{
+		Rows: map[*store.Table][][]any{
+			store.Logs: make([][]any, 0, lines),
+		},
 	}
 	page := make([]any, 0, lines*store.LogRowLen)
 	n := 0
