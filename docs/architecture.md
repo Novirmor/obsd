@@ -204,8 +204,11 @@ Use it when read queries must scale horizontally (`1..N` stateless `querier`
 nodes behind a load balancer), when readers and writers must not share CPU and
 memory, or when data must live in object storage.
 
-- **Scaling model:** `query` nodes scale horizontally; `ingest` is currently a
-  **single writer** (no ingester HA yet — planned on the [roadmap](roadmap.md)).
+- **Scaling model:** `query` nodes scale horizontally (`1..N`); `ingest`
+  nodes also scale horizontally (`1..K` `ingest,compact` replicas) in split HA
+  mode using Valkey cluster leases, shared S2 WAL (`OBSD_WAL_BACKEND=redis`),
+  and consistent-hash peer forwarding (see [split-ha-plan.md](split-ha-plan.md)
+  and [`examples/split-ha/`](../examples/split-ha/)).
 - **Required settings:** without them a split deployment is slower to show
   data, or less safe.
   - **`OBSD_INGESTER_URLS` on every querier.** Without it, data shows up

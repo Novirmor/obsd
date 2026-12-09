@@ -83,4 +83,9 @@ Tag filters match span attributes, resource attributes, event attributes (Jaeger
   - Float samples are stored.
   - Native histograms are stored too: integer, float and NHCB custom
     buckets, with stale markers and counter-reset hints.
-- **Remote write 2.0** is rejected with a clear error.
+- **Remote write 2.0 (`io.prometheus.write.v2.Request`):**
+  - Supports symbols tables, float samples, native histograms (integer, float,
+    and NHCB), and metric metadata.
+  - Returns `204 No Content` with `X-Prometheus-Remote-Write-Written-Samples`,
+    `X-Prometheus-Remote-Write-Written-Histograms`, and
+    `X-Prometheus-Remote-Write-Written-Exemplars` response headers.
