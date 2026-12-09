@@ -15,6 +15,7 @@ import (
 
 	"github.com/klauspost/compress/snappy"
 	"github.com/prometheus/prometheus/prompb"
+	writev2 "github.com/prometheus/prometheus/prompb/io/prometheus/write/v2"
 
 	"github.com/novirmor/obsd/internal/config"
 	"github.com/novirmor/obsd/internal/ingest"
@@ -53,6 +54,41 @@ func BenchmarkDecodeRemoteWrite(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/write", bytes.NewReader(comp))
 		req.Header.Set("Content-Encoding", "snappy")
+		series, _, _, _, err := ingest.DecodeRemoteWrite(req, 32<<20)
+		if err != nil || len(series) != numSeries {
+			b.Fatalf("unexpected decode: len=%d err=%v", len(series), err)
+		}
+	}
+}
+
+func BenchmarkDecodeRemoteWriteV2(b *testing.B) {
+	const numSeries = 500
+	symbols := []string{"", "__name__", "http_requests_total", "cluster", "prod-eu-1", "env", "prod", "job", "api-gateway", "method", "POST", "status", "200"}
+	ts := make([]writev2.TimeSeries, numSeries)
+	for i := range numSeries {
+		hIdx := uint32(len(symbols))
+		symbols = append(symbols, "handler", fmt.Sprintf("/api/v1/route_%02d", i%20))
+		iIdx := uint32(len(symbols))
+		symbols = append(symbols, "instance", fmt.Sprintf("10.0.%d.%d:8080", i/250, i%250))
+		ts[i] = writev2.TimeSeries{
+			LabelsRefs: []uint32{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, hIdx, hIdx + 1, iIdx, iIdx + 1},
+			Samples:    []writev2.Sample{{Timestamp: 1700000000000 + int64(i), Value: float64(i) * 1.5}},
+		}
+	}
+	wr := &writev2.Request{Symbols: symbols, Timeseries: ts}
+	raw, err := wr.Marshal()
+	if err != nil {
+		b.Fatal(err)
+	}
+	comp := snappy.Encode(nil, raw)
+	b.SetBytes(int64(len(comp)))
+	b.ReportAllocs()
+	b.ResetTimer()
+
+	for i := 0; i < b.N; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/write", bytes.NewReader(comp))
+		req.Header.Set("Content-Encoding", "snappy")
+		req.Header.Set("Content-Type", "application/x-protobuf;proto=io.prometheus.write.v2.Request")
 		series, _, _, _, err := ingest.DecodeRemoteWrite(req, 32<<20)
 		if err != nil || len(series) != numSeries {
 			b.Fatalf("unexpected decode: len=%d err=%v", len(series), err)

@@ -158,7 +158,7 @@ Both shapes have runnable examples in [`examples/`](../examples/).
 When multiple `ingest,compact` replicas share Postgres, S3 and Valkey (`OBSD_REDIS_ADDR` + per-replica `OBSD_ADVERTISE_URL`):
 
 - **Discovery & leases:** Ingesters register in Valkey (`obsd:ingesters`) with `TIME`-based heartbeats (`OBSD_LEASE_HEARTBEAT` / `OBSD_LEASE_TTL`). Queriers discover active peers dynamically and fan out `POST /internal/v1/hot` reads in parallel (`OBSD_HOT_READ_TIMEOUT`).
-- **Shared WAL & exact-once takeover:** With `OBSD_WAL_BACKEND=auto` (defaulting to `redis` on Postgres + Valkey) or `redis`, batches are S2-compressed and CRC-32C framed in Valkey without TTLs. If an ingester's lease expires, a surviving ingester atomically claims the orphan, skips segments already in DuckLake (`committedSegments`), flushes uncommitted segments once, and deletes the dead keys.
+- **Shared WAL & exact-once takeover:** With `OBSD_WAL_BACKEND=redis` (opt-in; the default keeps the local WAL), batches are S2-compressed and CRC-32C framed in Valkey without TTLs. If an ingester's lease expires, a surviving ingester atomically claims the orphan, skips segments already in DuckLake (`committedSegments`), flushes uncommitted segments once, and deletes the dead keys.
 - **Consistent-hash peer forwarding:** When `OBSD_PEER_FORWARD=on`, ingesters shard incoming metrics (`series_id`), logs (`stream_id`) and traces (`trace_id`) across active peers with a single-hop guard (`X-Obsd-Peer-Forward: 1`) and automatic local-write fallback on peer failure or draining (`OBSD_PEER_FORWARD_TIMEOUT`).
 - **Querier continuity & compactor singleton:** Queriers wait and retry (`OBSD_HOT_READ_WAIT`) while orphan WAL takeover completes, optionally falling back to partial results with API `warnings` when `OBSD_HOT_READ_STRICT=off`. Compaction and retention run under a single Valkey/Postgres leader lease (`obsd:compact:leader`).
 
@@ -204,8 +204,11 @@ Use it when read queries must scale horizontally (`1..N` stateless `querier`
 nodes behind a load balancer), when readers and writers must not share CPU and
 memory, or when data must live in object storage.
 
-- **Scaling model:** `query` nodes scale horizontally; `ingest` is currently a
-  **single writer** (no ingester HA yet — planned on the [roadmap](roadmap.md)).
+- **Scaling model:** `query` nodes scale horizontally (`1..N`); `ingest`
+  nodes also scale horizontally (`1..K` `ingest,compact` replicas) in split HA
+  mode using Valkey cluster leases, shared S2 WAL (`OBSD_WAL_BACKEND=redis`),
+  and consistent-hash peer forwarding (see [split-ha-plan.md](split-ha-plan.md)
+  and [`examples/split-ha/`](../examples/split-ha/)).
 - **Required settings:** without them a split deployment is slower to show
   data, or less safe.
   - **`OBSD_INGESTER_URLS` on every querier.** Without it, data shows up
@@ -213,7 +216,11 @@ memory, or when data must live in object storage.
   - **`OBSD_REDIS_ADDR` on every process.** Without it, the queriers run
     without a results cache.
   - **The ingester's WAL on a persistent volume.** Without it, losing the
-    container loses acknowledged, unflushed writes.
+    container loses acknowledged, unflushed writes. With the shared WAL
+    (`OBSD_WAL_BACKEND=redis`, multi-ingester HA) the WAL lives in Valkey
+    instead: run that Valkey with `appendonly yes` and `appendfsync always`
+    on a persistent volume, or with replicas and
+    `OBSD_WAL_REDIS_WAIT_REPLICAS`, or a Valkey restart loses those writes.
   - **A Postgres catalog**, shared by all processes. A DuckDB-file or
     SQLite catalog serves only one process.
 - **Costs:**
