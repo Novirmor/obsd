@@ -175,6 +175,15 @@ func (s *Store) EnableRedisWAL(ctx context.Context, c redis.UniversalClient) err
 			return nil
 		}
 	}
+	// Rows replayed from the local WAL at start-up are only in memory and in
+	// the local segments; the Valkey WAL does not hold them. Commit them to
+	// the lake (under the local WAL node id, which the next start-up checks)
+	// before those segments are dropped.
+	if s.hasReplayedRows() {
+		if err := s.Flush(ctx); err != nil {
+			return fmt.Errorf("flush the replayed local wal before switching to the redis wal: %w", err)
+		}
+	}
 	s.walNode = s.leaseNodeID
 	for _, sig := range []string{SignalMetrics, SignalLogs, SignalTraces} {
 		sb := s.signals[sig]
@@ -212,4 +221,15 @@ func (s *Store) EnableRedisWAL(ctx context.Context, c redis.UniversalClient) err
 	s.log.Info("write-ahead log", "backend", "redis", "node", s.walNode, "wait_replicas", s.walWaitReplicas)
 	s.startTakeoverLoop(c)
 	return nil
+}
+
+// hasReplayedRows reports whether start-up recovery put rows from the local
+// WAL into a hot generation that has not been flushed yet.
+func (s *Store) hasReplayedRows() bool {
+	for _, n := range s.walReplay {
+		if n[0] > 0 {
+			return true
+		}
+	}
+	return false
 }
