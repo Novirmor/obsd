@@ -1,0 +1,109 @@
+# Split HA obsd: 2 ingesters (Valkey cluster leases, shared S2 WAL, peer
+# forwarding) + 2 stateless queriers over Postgres, S3 (RustFS), and Valkey.
+#
+#   docker compose up -d --build --wait
+#
+# Write to either ingester: :19090 / :19092 (remote write, Loki push),
+# OTLP :14317 / :14318 (ingester-1). Read from either querier: :19091 / :19093.
+# Grafana: http://localhost:3000
+name: obsd-split-ha
+
+x-obsd: &obsd
+  image: ${OBSD_IMAGE:-obsd-example:dev}
+  build: {context: ../.., dockerfile: Dockerfile}
+  restart: unless-stopped
+  mem_limit: 1g
+
+services:
+  ingester-1:
+    <<: *obsd
+    command: [-config, /etc/obsd/example.yaml, -roles, "ingest,compact"]
+    environment:
+      OBSD_REDIS_ADDR: valkey:6379
+      OBSD_WAL_DIR: /data/wal
+      OBSD_WAL_BACKEND: redis
+      OBSD_ADVERTISE_URL: http://ingester-1:9090
+    ports: ["19090:9090", "14317:4317", "14318:4318"]
+    volumes:
+      - ingester1-data:/data
+      - ./obsd.yaml:/etc/obsd/example.yaml:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+      rustfs: {condition: service_healthy}
+      valkey: {condition: service_healthy}
+
+  ingester-2:
+    <<: *obsd
+    command: [-config, /etc/obsd/example.yaml, -roles, "ingest,compact"]
+    environment:
+      OBSD_REDIS_ADDR: valkey:6379
+      OBSD_WAL_DIR: /data/wal
+      OBSD_WAL_BACKEND: redis
+      OBSD_ADVERTISE_URL: http://ingester-2:9090
+    ports: ["19092:9090"]
+    volumes:
+      - ingester2-data:/data
+      - ./obsd.yaml:/etc/obsd/example.yaml:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+      rustfs: {condition: service_healthy}
+      valkey: {condition: service_healthy}
+
+  querier-1:
+    <<: *obsd
+    command: [-config, /etc/obsd/example.yaml, -roles, query]
+    environment:
+      OBSD_REDIS_ADDR: valkey:6379
+      OBSD_INGESTER_URLS: http://ingester-1:9090,http://ingester-2:9090
+    ports: ["19091:9090"]
+    volumes: [./obsd.yaml:/etc/obsd/example.yaml:ro]
+    depends_on:
+      ingester-1: {condition: service_healthy}
+      ingester-2: {condition: service_healthy}
+
+  querier-2:
+    <<: *obsd
+    command: [-config, /etc/obsd/example.yaml, -roles, query]
+    environment:
+      OBSD_REDIS_ADDR: valkey:6379
+      OBSD_INGESTER_URLS: http://ingester-1:9090,http://ingester-2:9090
+    ports: ["19093:9090"]
+    volumes: [./obsd.yaml:/etc/obsd/example.yaml:ro]
+    depends_on:
+      ingester-1: {condition: service_healthy}
+      ingester-2: {condition: service_healthy}
+
+  postgres:
+    image: postgres:17-alpine
+    environment: {POSTGRES_USER: ducklake, POSTGRES_PASSWORD: ducklake, POSTGRES_DB: ducklake}
+    volumes: [pg-data:/var/lib/postgresql/data]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U ducklake"], interval: 3s, retries: 20}
+
+  rustfs:
+    image: rustfs/rustfs:1.0.6
+    command: ["/data"]
+    environment: {RUSTFS_ACCESS_KEY: obsadmin, RUSTFS_SECRET_KEY: obsadmin123}
+    volumes: [rustfs-data:/data]
+    healthcheck: {test: ["CMD-SHELL", "curl -sf http://localhost:9000/health || exit 1"], interval: 5s, retries: 20}
+
+  valkey:
+    image: valkey/valkey:8.1.12-alpine
+    command: [valkey-server, --maxmemory, 64mb, --maxmemory-policy, volatile-lru, --save, "", --appendonly, "no"]
+    healthcheck: {test: ["CMD", "valkey-cli", "ping"], interval: 2s, retries: 20}
+
+  grafana:
+    image: grafana/grafana:12.2.0
+    ports: ["3000:3000"]
+    environment:
+      OBSD_QUERY_URL: http://querier-1:9090
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes: [../grafana/datasources.yaml:/etc/grafana/provisioning/datasources/obsd.yaml:ro]
+    depends_on: {querier-1: {condition: service_healthy}}
+
+volumes:
+  ingester1-data:
+  ingester2-data:
+  pg-data:
+  rustfs-data:

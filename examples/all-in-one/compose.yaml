@@ -1,0 +1,53 @@
+# All-in-one obsd: metrics, logs, traces, built-in scraping, and integrated
+# alerting/recording rules in a single process + Alertmanager + Grafana.
+#
+#   docker compose up -d --build --wait
+#
+# obsd scrapes its own /metrics endpoint (scrape.yml), evaluates recording and
+# alerting rules (ruler.yml / rules.yml), and dispatches alerts to Alertmanager.
+# Write: Remote Write 1.0/2.0 & Loki push on :9090, OTLP on :4317 / :4318.
+# Grafana: http://localhost:3000 | Alertmanager: http://localhost:9093
+name: obsd-all-in-one
+
+services:
+  obsd:
+    image: ${OBSD_IMAGE:-obsd-example:dev}
+    build: {context: ../.., dockerfile: Dockerfile}
+    command:
+      - -config
+      - /etc/obsd/example.yaml
+      - -roles
+      - ingest,query,compact,scrape,rule
+      - -scrape-config
+      - /etc/obsd/scrape.yml
+      - -rule-config
+      - /etc/obsd/ruler.yml
+    restart: unless-stopped
+    mem_limit: 1g
+    ports: ["9090:9090", "4317:4317", "4318:4318"]
+    environment:
+      OBSD_RULE_EXTERNAL_URL: http://localhost:9090
+    volumes:
+      - obsd-data:/data
+      - ./obsd.yaml:/etc/obsd/example.yaml:ro
+      - ./scrape.yml:/etc/obsd/scrape.yml:ro
+      - ./ruler.yml:/etc/obsd/ruler.yml:ro
+      - ./rules.yml:/etc/obsd/rules.yml:ro
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    ports: ["9093:9093"]
+
+  grafana:
+    image: grafana/grafana:12.2.0
+    ports: ["3000:3000"]
+    environment:
+      OBSD_QUERY_URL: http://obsd:9090
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes: [../grafana/datasources.yaml:/etc/grafana/provisioning/datasources/obsd.yaml:ro]
+    depends_on: {obsd: {condition: service_healthy}}
+
+volumes:
+  obsd-data:
