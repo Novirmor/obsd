@@ -8,9 +8,9 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
-	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -65,24 +65,29 @@ type rateSeriesIndex struct {
 	groups  map[string]*rateGroup
 	byID    map[uint64]*rateGroup
 	ids     []uint64
+	keyBuf  []byte
 	indexed bool
 }
 
 func (idx *rateSeriesIndex) addSeries(id uint64, ls model.Labels, n, maxIDs int) bool {
 	ls = ls.Normalize()
 	// Length framing is unambiguous even for UTF-8 label names containing delimiters.
-	var key strings.Builder
+	idx.keyBuf = idx.keyBuf[:0]
 	for _, l := range ls {
-		fmt.Fprintf(&key, "%d:%s%d:%s", len(l.Name), l.Name, len(l.Value), l.Value)
+		idx.keyBuf = strconv.AppendInt(idx.keyBuf, int64(len(l.Name)), 10)
+		idx.keyBuf = append(idx.keyBuf, ':')
+		idx.keyBuf = append(idx.keyBuf, l.Name...)
+		idx.keyBuf = strconv.AppendInt(idx.keyBuf, int64(len(l.Value)), 10)
+		idx.keyBuf = append(idx.keyBuf, ':')
+		idx.keyBuf = append(idx.keyBuf, l.Value...)
 	}
-	k := key.String()
-	g := idx.groups[k]
+	g := idx.groups[string(idx.keyBuf)]
 	if g == nil {
 		if (len(idx.groups)+1)*n > 256*1024 {
 			return false
 		}
 		g = &rateGroup{ls, make([]rateSum, n)}
-		idx.groups[k] = g
+		idx.groups[string(idx.keyBuf)] = g
 	}
 	idx.ids = append(idx.ids, id)
 	idx.byID[id] = g
@@ -105,6 +110,8 @@ func (e *Engine) resolveGroupedRateSeries(ctx context.Context, c *compiler, a *p
 	}
 	idx.indexed = indexed
 	if indexed {
+		idx.byID = make(map[uint64]*rateGroup, len(refs))
+		idx.ids = make([]uint64, 0, len(refs))
 		for _, r := range refs {
 			keep := keepGroupingLabels(r.Labels, a.Grouping)
 			if !idx.addSeries(r.ID, keep, n, maxIDs) {
