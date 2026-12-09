@@ -72,7 +72,7 @@ What the split stack needs, and why:
   only after a flush, up to `ingest.flush_interval` (15 s here) later.
 - **`OBSD_REDIS_ADDR`** on all processes. Without it, queriers run
   without a results cache, and multi-ingester HA cannot coordinate.
-- **Persistent WAL / HA WAL:** `OBSD_WAL_DIR=/data/wal` on persistent volumes, plus `OBSD_WAL_BACKEND=redis` and per-replica `OBSD_ADVERTISE_URL` in [`split-ha/compose.yaml`](split-ha/compose.yaml) for exact-once orphan takeover and peer forwarding.
+- **Persistent WAL / HA WAL:** `OBSD_WAL_DIR=/data/wal` on persistent volumes, plus, for HA only, `OBSD_WAL_BACKEND=redis` on a Valkey with AOF and per-replica `OBSD_ADVERTISE_URL` in [`split-ha/compose.yaml`](split-ha/compose.yaml) for exact-once orphan takeover and peer forwarding. The default WAL stays local.
 - **Credentials:** the stack uses example credentials in
   [`split/obsd.yaml`](split/obsd.yaml). In production, pass them as
   `OBS_S3_ACCESS_KEY`, `OBS_S3_SECRET_KEY` and `OBS_CATALOG_DSN`.

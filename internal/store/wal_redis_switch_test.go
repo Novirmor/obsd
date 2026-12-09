@@ -43,3 +43,27 @@ func TestEnableRedisWALKeepsReplayedLocalRows(t *testing.T) {
 		t.Fatalf("after switch and crash: samples=%d logs=%d named=%d, want 5 each", sm, lg, named)
 	}
 }
+
+// OBSD_WAL_BACKEND=auto keeps the local WAL even on Postgres with Valkey
+// configured: the shared WAL must be chosen explicitly.
+func TestEnableRedisWALAutoStaysLocal(t *testing.T) {
+	mr := miniredis.RunT(t)
+	rc := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = rc.Close() })
+
+	t.Setenv("OBSD_WAL_BACKEND", "auto")
+	s := walStore(t, t.TempDir())
+	defer s.Close(t.Context())
+	s.cfg.Storage.Catalog.Type = "postgres" // only the switch reads it
+	if err := s.EnableRedisWAL(t.Context(), rc); err != nil {
+		t.Fatalf("EnableRedisWAL: %v", err)
+	}
+	for sig, sb := range s.signals {
+		if _, ok := sb.wal.(*walWriter); !ok {
+			t.Fatalf("%s: wal = %T, want the local *walWriter", sig, sb.wal)
+		}
+	}
+	if keys := mr.Keys(); len(keys) != 0 {
+		t.Fatalf("valkey keys = %v, want none", keys)
+	}
+}

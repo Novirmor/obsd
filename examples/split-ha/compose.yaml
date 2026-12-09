@@ -88,7 +88,11 @@ services:
 
   valkey:
     image: valkey/valkey:8.1.12-alpine
-    command: [valkey-server, --maxmemory, 64mb, --maxmemory-policy, volatile-lru, --save, "", --appendonly, "no"]
+    # Valkey holds the shared WAL: AOF with appendfsync always on a volume, so
+    # a Valkey restart keeps acknowledged writes. WAL keys have no TTL and are
+    # never evicted; maxmemory leaves room for the WAL tail and the cache.
+    command: [valkey-server, --maxmemory, 256mb, --maxmemory-policy, volatile-lru, --save, "", --appendonly, "yes", --appendfsync, always]
+    volumes: [valkey-data:/data]
     healthcheck: {test: ["CMD", "valkey-cli", "ping"], interval: 2s, retries: 20}
 
   grafana:
@@ -107,3 +111,4 @@ volumes:
   ingester2-data:
   pg-data:
   rustfs-data:
+  valkey-data:

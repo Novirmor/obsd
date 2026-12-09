@@ -171,9 +171,11 @@ func (s *Store) EnableRedisWAL(ctx context.Context, c redis.UniversalClient) err
 	case "off", "local":
 		return nil
 	case "auto":
-		if s.cfg.Storage.Catalog.Type != "postgres" {
-			return nil
-		}
+		// The shared WAL is only as durable as the Valkey behind it, and the
+		// cache-style Valkey of a 0.1 split (no AOF, small maxmemory) is not.
+		// Switching the WAL there must be an explicit choice.
+		s.log.Info("write-ahead log stays local; set OBSD_WAL_BACKEND=redis for the shared Valkey WAL (multi-ingester HA)")
+		return nil
 	}
 	// Rows replayed from the local WAL at start-up are only in memory and in
 	// the local segments; the Valkey WAL does not hold them. Commit them to
@@ -184,6 +186,7 @@ func (s *Store) EnableRedisWAL(ctx context.Context, c redis.UniversalClient) err
 			return fmt.Errorf("flush the replayed local wal before switching to the redis wal: %w", err)
 		}
 	}
+	s.warnRedisWALDurability(ctx, c)
 	s.walNode = s.leaseNodeID
 	for _, sig := range []string{SignalMetrics, SignalLogs, SignalTraces} {
 		sb := s.signals[sig]
@@ -232,4 +235,22 @@ func (s *Store) hasReplayedRows() bool {
 		}
 	}
 	return false
+}
+
+// warnRedisWALDurability logs when the Valkey holding the WAL keeps it only
+// in memory: a Valkey restart would then lose acknowledged, unflushed writes.
+// CONFIG may be disabled (managed services); then nothing is logged.
+func (s *Store) warnRedisWALDurability(ctx context.Context, c redis.UniversalClient) {
+	if s.walWaitReplicas > 0 {
+		return
+	}
+	cctx, cancel := context.WithTimeout(ctx, redisWALTimeout)
+	defer cancel()
+	cfg, err := c.ConfigGet(cctx, "appendonly").Result()
+	if err != nil {
+		return
+	}
+	if cfg["appendonly"] == "no" {
+		s.log.Warn("redis wal: Valkey runs without AOF and OBSD_WAL_REDIS_WAIT_REPLICAS=0; a Valkey restart loses acknowledged writes not yet flushed (enable appendonly with appendfsync always, or replicas)")
+	}
 }

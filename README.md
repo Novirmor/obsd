@@ -212,7 +212,7 @@ The measurements behind this table, durability notes and sizing are in
   - OTLP exponential histograms are converted to classic buckets by
     default. `OBSD_OTLP_EXP_HISTOGRAMS=native` stores them as native
     histograms, as Prometheus does.
-- **The local WAL is node-scoped unless `OBSD_WAL_BACKEND=redis` (or `auto` on Postgres + Valkey) is used.** In standalone or single-ingester split mode, mount the WAL on a persistent volume; in split HA mode, Valkey-backed shared WAL enables exact-once orphan takeover.
+- **The WAL is local and node-scoped unless `OBSD_WAL_BACKEND=redis` is set.** In standalone or single-ingester split mode, mount the WAL on a persistent volume. In split HA mode the shared Valkey WAL enables exact-once orphan takeover, but it is only as durable as Valkey: enable AOF (`appendfsync always`) or replicas ([environment](docs/environment.md)).
 - **Split hot reads need configuration.** A querier sees unflushed data only
   with `OBSD_INGESTER_URLS`. Without it, data appears after a flush.
 - **Error edge cases differ from Prometheus.**

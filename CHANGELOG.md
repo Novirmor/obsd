@@ -5,12 +5,16 @@ All notable changes to this project will be documented in this file.
 ## [0.2.0] - 2026-12-09
 
 ### Added
-- **Multi-ingester HA in split mode:** horizontal write scaling (`1..K` `ingest,compact` nodes) with Valkey cluster leases, S2-compressed shared WAL (`OBSD_WAL_BACKEND=redis` / `auto` on Postgres + Valkey), exact-once orphan WAL takeover, consistent-hash peer forwarding with local fallback, and querier wait-and-retry (`test:e2e-ha`, `examples/split-ha/`).
+- **Multi-ingester HA in split mode:** horizontal write scaling (`1..K` `ingest,compact` nodes) with Valkey cluster leases, S2-compressed shared WAL (opt-in with `OBSD_WAL_BACKEND=redis`; needs a Valkey with AOF or replicas), exact-once orphan WAL takeover, consistent-hash peer forwarding with local fallback, and querier wait-and-retry (`test:e2e-ha`, `examples/split-ha/`).
 - **Prometheus Remote Write 2.0:** full receiver (`io.prometheus.write.v2.Request`) supporting symbols tables, float samples, native histograms (integer, float, NHCB), metric metadata, and `X-Prometheus-Remote-Write-Written-*` response headers (`TestRemoteWriteV2`).
 - **Built-in scraper & lightweight agent:** `-roles scrape` (with Prometheus Service Discovery: `static`, `file`, `dns`, `docker`, `kubernetes`, plus live reload via `POST /-/reload` and `SIGHUP`) and `-roles agent` (zero DuckDB/Parquet footprint, shipping RW 2.0 to remote `obsd`, `examples/agent/`).
 - **Alerting & recording rules:** `-roles rule` evaluating PromQL recording rules (written locally or via RW 2.0) and alerting rules with Alertmanager dispatching (`examples/ruler/`, `examples/all-in-one/`).
 - **Flame graph & performance analysis toolkit:** `test/perf/flamegraph.py`, `test/perf/analyze.py`, and `task perf:flame`, `perf:analyze`, `perf:diff-profile`, `perf:bench-flame`.
 - **Examples:** added [`examples/all-in-one/`](examples/all-in-one/) and [`examples/split-ha/`](examples/split-ha/), plus updated [`examples/README.md`](examples/README.md) and [`examples/clients/prometheus.yml`](examples/clients/prometheus.yml).
+
+### Upgrading from 0.1.0
+- The WAL stays local by default (`OBSD_WAL_BACKEND=auto` means `local`), also in split deployments that set `OBSD_REDIS_ADDR`. Set `OBSD_WAL_BACKEND=redis` only for multi-ingester HA, on a Valkey with `appendonly yes` + `appendfsync always` or with replicas and `OBSD_WAL_REDIS_WAIT_REPLICAS`; obsd warns at start-up when the Valkey has neither.
+- When a node switches from a local WAL to `redis`, the rows replayed from the local segments are flushed to the lake before those segments are removed.
 
 ### Performance
 - **RW 1.0 wire decoder (`promrw_wire`):** direct `protowire` decoder, arena slices, pooled HTTP/Snappy buffers, and per-request string interning (`-40.92%` sec/op, `-76.98%` B/op, `-95.22%` allocs/op in `benchstat`; `-8.5%` peak working set RAM in 6-pass A/B).
