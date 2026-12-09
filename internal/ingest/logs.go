@@ -308,14 +308,20 @@ func otlpLogRecord(tenant, svc, scopeName string, stream, resMeta model.Labels, 
 
 // ConvertOTLP converts OTLP logs into rows.
 func (c *LogsConverter) ConvertOTLP(tenant string, ld plog.Logs) (*store.Batch, int) {
-	var b store.Batch
-	page := make([]any, 0, ld.LogRecordCount()*store.LogRowLen)
+	total := ld.LogRecordCount()
+	b := store.Batch{
+		Rows: map[*store.Table][][]any{
+			store.Logs: make([][]any, 0, total),
+		},
+	}
+	page := make([]any, 0, total*store.LogRowLen)
 	n := 0
 	now := time.Now()
 	rls := ld.ResourceLogs()
 	for i := 0; i < rls.Len(); i++ {
 		rl := rls.At(i)
 		stream, resMeta, svc, streamID := c.splitOTLPResource(rl)
+		tmpl := store.NewLogStreamRowTemplate(tenant, now, streamID, svc, stream)
 		sls := rl.ScopeLogs()
 		for j := 0; j < sls.Len(); j++ {
 			sl := sls.At(j)
@@ -324,7 +330,7 @@ func (c *LogsConverter) ConvertOTLP(tenant string, ld plog.Logs) (*store.Batch, 
 			for k := 0; k < recs.Len(); k++ {
 				rec := otlpLogRecord(tenant, svc, scopeName, stream, resMeta, streamID, now, recs.At(k))
 				var row []any
-				page, row = store.AppendLogRow(page, &rec)
+				page, row = tmpl.Append(page, rec.Ts, rec.ObservedTs, rec.SeverityText, rec.SeverityNumber, rec.Attrs, rec.TraceID, rec.SpanID, rec.Body)
 				b.Add(store.Logs, row)
 				b.Bytes += int64(100 + len(rec.Body) + rec.Attrs.Size() + stream.Size())
 				n++
@@ -480,10 +486,11 @@ func (c *LogsConverter) ConvertLoki(tenant string, req *push.PushRequest) (*stor
 		if err != nil {
 			return nil, 0, err
 		}
+		tmpl := store.NewLogStreamRowTemplate(tenant, now, streamID, svc, stream)
 		for _, e := range s.Entries {
 			rec := lokiLogRecord(tenant, svc, stream, streamID, now, e)
 			var row []any
-			page, row = store.AppendLogRow(page, &rec)
+			page, row = tmpl.Append(page, rec.Ts, time.Time{}, rec.SeverityText, rec.SeverityNumber, rec.Attrs, rec.TraceID, rec.SpanID, rec.Body)
 			b.Add(store.Logs, row)
 			b.Bytes += int64(100 + len(e.Line) + rec.Attrs.Size() + stream.Size())
 			n++
