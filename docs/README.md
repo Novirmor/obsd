@@ -56,6 +56,8 @@ the status, how to choose a setup and the limitations.
 - [VPS benchmark host](vps-benchmark-host.md): disposable DigitalOcean
   droplets; host lifecycle in [deploy/vps](../deploy/vps/README.md).
 - [Benchmark methodology](benchmarks.md).
+- [0.2.0 performance measurements](perf-0.2.0.md): the numbers behind the
+  0.2.0 release notes, regressions included.
 
 The private development history, outside this repository, holds the
 dated benchmark sessions and results, the research notes and the removed
