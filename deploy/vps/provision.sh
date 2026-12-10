@@ -148,7 +148,7 @@ export OBS_SSH_CONF=$STATE/ssh.conf
 EOF
 OBS_VPS_HOST=obs@"$IP" OBS_SSH_CONF="$STATE/ssh.conf" task vps:sync
 
-log "mise on the host (Go 1.27.4, task, the perf tooling; a few minutes)"
+log "mise on the host (Go 1.27.5, task, the perf tooling; a few minutes)"
 ssh "${SOPTS[@]}" obs@"$IP" 'curl -sSfL https://mise.run | sh'
 # shellcheck disable=SC2088  # the tilde expands on the remote side
 ssh "${SOPTS[@]}" -o ServerAliveInterval=15 obs@"$IP" 'cd obsd && PATH="$HOME/.local/bin:$PATH" mise trust && PATH="$HOME/.local/bin:$PATH" mise install'
