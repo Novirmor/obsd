@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.2.0] - 2026-12-09
+## [0.2.0] - 2026-12-10
 
 ### Added
 - **Multi-ingester HA in split mode:** horizontal write scaling (`1..K` `ingest,compact` nodes) with Valkey cluster leases, S2-compressed shared WAL (opt-in with `OBSD_WAL_BACKEND=redis`; needs a Valkey with AOF or replicas), exact-once orphan WAL takeover, consistent-hash peer forwarding with a local fallback that a per-sub-batch Valkey claim keeps from writing rows twice (an unknown outcome returns a retryable `503`), and querier wait-and-retry (`test:e2e-ha`, `examples/split-ha/`).

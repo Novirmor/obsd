@@ -1,6 +1,6 @@
 # Roadmap
 
-obsd is **0.x experimental software** (`v0.2.0`, 2026-12-09). The documented
+obsd is **0.x experimental software** (`v0.2.0`, 2026-12-10). The documented
 contracts (lake schema, WAL layout, HTTP API surface) may still change between
 minor versions, and there is no support commitment.
 
