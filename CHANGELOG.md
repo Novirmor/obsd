@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [0.2.0] - 2026-12-09
 
 ### Added
-- **Multi-ingester HA in split mode:** horizontal write scaling (`1..K` `ingest,compact` nodes) with Valkey cluster leases, S2-compressed shared WAL (opt-in with `OBSD_WAL_BACKEND=redis`; needs a Valkey with AOF or replicas), exact-once orphan WAL takeover, consistent-hash peer forwarding with local fallback, and querier wait-and-retry (`test:e2e-ha`, `examples/split-ha/`).
+- **Multi-ingester HA in split mode:** horizontal write scaling (`1..K` `ingest,compact` nodes) with Valkey cluster leases, S2-compressed shared WAL (opt-in with `OBSD_WAL_BACKEND=redis`; needs a Valkey with AOF or replicas), exact-once orphan WAL takeover, consistent-hash peer forwarding with a local fallback that a per-sub-batch Valkey claim keeps from writing rows twice (an unknown outcome returns a retryable `503`), and querier wait-and-retry (`test:e2e-ha`, `examples/split-ha/`).
 - **Prometheus Remote Write 2.0:** full receiver (`io.prometheus.write.v2.Request`) supporting symbols tables, float samples, native histograms (integer, float, NHCB), metric metadata, and `X-Prometheus-Remote-Write-Written-*` response headers (`TestRemoteWriteV2`).
 - **Built-in scraper & lightweight agent:** `-roles scrape` (with Prometheus Service Discovery: `static`, `file`, `dns`, `docker`, `kubernetes`, plus live reload via `POST /-/reload` and `SIGHUP`) and `-roles agent` (zero DuckDB/Parquet footprint, shipping RW 2.0 to remote `obsd`, `examples/agent/`).
 - **Alerting & recording rules:** `-roles rule` evaluating PromQL recording rules (written locally or via RW 2.0) and alerting rules with Alertmanager dispatching (`examples/ruler/`, `examples/all-in-one/`).
@@ -26,6 +26,7 @@ All notable changes to this project will be documented in this file.
 
 ### Known Issues
 - Mixed-dashboard tail latency under max-rate ingest remains higher than native Prometheus/Loki/Jaeger (`151 ms` standalone / `210 ms` split p95 vs `34 ms` native in local 3-pass L5).
+- Split HA: when one peer rejects its part of a write (`400`, `413`, `429`), the request fails as a whole, and the parts other ingesters already wrote are written again when the client retries.
 - No built-in authentication or TLS (run behind a reverse proxy on a trusted network; see `SECURITY.md`).
 
 ## [0.1.0] - 2026-12-01

@@ -3,6 +3,7 @@ package ingest
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/binary"
 	"encoding/gob"
 	"encoding/json"
@@ -23,13 +24,25 @@ import (
 	"github.com/klauspost/compress/s2"
 
 	"github.com/novirmor/obsd/internal/envvar"
-	"github.com/novirmor/obsd/internal/model"
 	"github.com/novirmor/obsd/internal/store"
 )
 
 // PeerForwardHeader marks an internal single-hop peer-forwarded ingest request.
 // Receiving ingesters must never re-forward requests carrying this header.
 const PeerForwardHeader = "X-Obsd-Peer-Forward"
+
+// PeerForwardIDHeader carries the id of one forwarded sub-batch; the peer and
+// the origin claim it in Valkey so that only one of them writes the rows
+// (store.ClaimForward).
+const PeerForwardIDHeader = "X-Obsd-Forward-Id"
+
+// ErrPeerUncertain refuses a write whose forwarded part a peer may or may not
+// have written: the peer claimed it and did not report back in time. Clients
+// retry it (503); writing it locally could duplicate the rows.
+var ErrPeerUncertain = errors.New("peer forward outcome unknown, retry later")
+
+// forwardSettlePoll is how often a failed forward rechecks the peer's claim.
+const forwardSettlePoll = 20 * time.Millisecond
 
 const ringVirtualNodes = 128
 
@@ -252,6 +265,7 @@ func (r *Router) RouteMetrics(ctx context.Context, tenant string, series []Serie
 		res  Result
 		err  error
 	}
+	ids := forwardIDs(byPeer)
 	outCh := make(chan peerOut, len(byPeer))
 	var wg sync.WaitGroup
 	for peer, pSeries := range byPeer {
@@ -264,7 +278,7 @@ func (r *Router) RouteMetrics(ctx context.Context, tenant string, series []Serie
 				return
 			}
 			var res Result
-			postErr := r.postPeer(ctx, p.URL+"/internal/v1/ingest/metrics", payload, &res)
+			postErr := r.postPeer(ctx, p.URL+"/internal/v1/ingest/metrics", ids[p], payload, &res)
 			outCh <- peerOut{peer: p, res: res, err: postErr}
 		}(peer, pSeries)
 	}
@@ -288,6 +302,21 @@ func (r *Router) RouteMetrics(ctx context.Context, tenant string, series []Serie
 			return nil, nil, Result{}, o.err
 		}
 		r.st.InvalidateCluster()
+		writeLocal, err := r.settleFailedForward(ctx, ids[o.peer])
+		if err != nil {
+			st.err.Add(1)
+			if r.log != nil {
+				r.log.Warn("peer forward metrics outcome unknown", "peer", o.peer.NodeID, "err", o.err, "settle", err)
+			}
+			return nil, nil, Result{}, err
+		}
+		if !writeLocal { // the peer wrote it before the origin could claim it
+			st.ok.Add(1)
+			samples, hists := countPoints(byPeer[o.peer])
+			remoteRes.Samples += samples
+			remoteRes.Histograms += hists
+			continue
+		}
 		st.localFallback.Add(1)
 		if r.log != nil {
 			r.log.Warn("peer forward metrics failed, falling back locally", "peer", o.peer.NodeID, "err", o.err)
@@ -348,6 +377,7 @@ func (r *Router) routeBatch(ctx context.Context, signal string, tb *store.Table,
 		peer store.Peer
 		err  error
 	}
+	ids := forwardIDs(byPeer)
 	outCh := make(chan peerOut, len(byPeer))
 	var wg sync.WaitGroup
 	for peer, pRows := range byPeer {
@@ -363,7 +393,7 @@ func (r *Router) routeBatch(ctx context.Context, signal string, tb *store.Table,
 				outCh <- peerOut{peer: p, err: encErr}
 				return
 			}
-			postErr := r.postPeer(ctx, p.URL+path, frame, nil)
+			postErr := r.postPeer(ctx, p.URL+path, ids[p], frame, nil)
 			outCh <- peerOut{peer: p, err: postErr}
 		}(peer, pRows)
 	}
@@ -381,6 +411,18 @@ func (r *Router) routeBatch(ctx context.Context, signal string, tb *store.Table,
 			return nil, o.err
 		}
 		r.st.InvalidateCluster()
+		writeLocal, err := r.settleFailedForward(ctx, ids[o.peer])
+		if err != nil {
+			st.err.Add(1)
+			if r.log != nil {
+				r.log.Warn("peer forward batch outcome unknown", "signal", signal, "peer", o.peer.NodeID, "err", o.err, "settle", err)
+			}
+			return nil, err
+		}
+		if !writeLocal { // the peer wrote it before the origin could claim it
+			st.ok.Add(1)
+			continue
+		}
 		st.localFallback.Add(1)
 		if r.log != nil {
 			r.log.Warn("peer forward batch failed, falling back locally", "signal", signal, "peer", o.peer.NodeID, "err", o.err)
@@ -408,7 +450,7 @@ func isClientReject(err error) bool {
 	return errors.As(err, &r)
 }
 
-func (r *Router) postPeer(ctx context.Context, url string, body []byte, out any) error {
+func (r *Router) postPeer(ctx context.Context, url, id string, body []byte, out any) error {
 	pctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(pctx, http.MethodPost, url, bytes.NewReader(body))
@@ -417,6 +459,7 @@ func (r *Router) postPeer(ctx context.Context, url string, body []byte, out any)
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set(PeerForwardHeader, "1")
+	req.Header.Set(PeerForwardIDHeader, id)
 	resp, err := r.client.Do(req)
 	if err != nil {
 		return err
@@ -445,5 +488,54 @@ func (r *Router) postPeer(ctx context.Context, url string, body []byte, out any)
 	}
 }
 
-// Ensure model.Labels is referenced if needed; avoid unused import.
-var _ = model.MetricName
+// countPoints counts the samples and histograms of series.
+func countPoints(series []Series) (samples, hists int) {
+	for _, ser := range series {
+		samples += len(ser.Samples)
+		hists += len(ser.Histograms)
+	}
+	return samples, hists
+}
+
+// forwardIDs gives each peer's sub-batch of one request its own claim id.
+func forwardIDs[T any](byPeer map[store.Peer]T) map[store.Peer]string {
+	ids := make(map[store.Peer]string, len(byPeer))
+	for p := range byPeer {
+		ids[p] = rand.Text()
+	}
+	return ids
+}
+
+// settleFailedForward decides who writes a sub-batch whose forward failed
+// without a client error. The origin writes it locally only if it wins the
+// claim; if the peer has marked it done, nobody writes it again. A peer that
+// holds the claim past the forward timeout leaves the outcome unknown, and
+// the request fails with ErrPeerUncertain so the client retries it.
+// Without the Valkey cluster there are no claims and the origin falls back
+// as before.
+func (r *Router) settleFailedForward(ctx context.Context, id string) (writeLocal bool, err error) {
+	deadline := time.Now().Add(r.timeout)
+	for {
+		won, cur, err := r.st.ClaimForward(ctx, id, store.ForwardOrigin)
+		switch {
+		case errors.Is(err, store.ErrNoForwardClaims):
+			return true, nil
+		case err != nil:
+			return false, fmt.Errorf("%w: %w", ErrPeerUncertain, err)
+		case won:
+			return true, nil
+		case cur == store.ForwardDone:
+			return false, nil
+		case cur == "": // the peer released its claim in between
+			continue
+		}
+		if time.Now().After(deadline) {
+			return false, ErrPeerUncertain
+		}
+		select {
+		case <-ctx.Done():
+			return false, fmt.Errorf("%w: %w", ErrPeerUncertain, ctx.Err())
+		case <-time.After(forwardSettlePoll):
+		}
+	}
+}
