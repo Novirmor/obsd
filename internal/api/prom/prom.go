@@ -444,6 +444,9 @@ func (a *API) remoteWrite(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, store.ErrBacklog):
 			code = http.StatusServiceUnavailable
 			w.Header().Set("Retry-After", ingest.BacklogRetryAfter)
+		case errors.Is(err, ingest.ErrPeerUncertain):
+			code = http.StatusServiceUnavailable
+			w.Header().Set("Retry-After", "1")
 		}
 		http.Error(w, err.Error(), code)
 		return

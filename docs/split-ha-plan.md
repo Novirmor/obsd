@@ -309,6 +309,13 @@ without requiring a dedicated distributor deployment:
      draining — but *not* `4xx` validation/limit rejection or local backlog
      exhaustion), the receiving ingester **writes that sub-batch locally** into
      its own WAL and hot buffer.
+   - Each sub-batch carries a claim id (`X-Obsd-Forward-Id`). The peer sets
+     `obsd:fwd:<id>` with `SET NX` before writing and marks it done after; the
+     origin falls back only if its own `SET NX` on that key wins. If the peer
+     holds the claim past the forward timeout, the request fails with `503`
+     and the client retries it, instead of risking a duplicate. (Until
+     2026-12-10 a timeout always fell back, so a peer that wrote the rows but
+     answered late made them land twice.)
    - Because queriers union hot buffers across all ingesters, local fallback
      preserves 100% read/write correctness with zero client-visible `5xx`
      errors during rolling restarts, autoscaling, or sudden node death.
