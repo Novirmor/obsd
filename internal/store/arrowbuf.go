@@ -268,9 +268,13 @@ func appendArrowDictCell(ub *array.Uint64Builder, sp arrowSpec, v any, dicts []*
 	id := ls.Hash()
 	d := dicts[sp.dict]
 	if _, seen := d.seen[id]; !seen {
-		keys, vals := ls.KV()
-		if err := d.app.AppendRow(id, keys, vals); err != nil {
-			return fmt.Errorf("append %s: %w", d.name, err)
+		if d.arrow != nil {
+			d.arrow.append(id, ls)
+		} else {
+			keys, vals := ls.KV()
+			if err := d.app.AppendRow(id, keys, vals); err != nil {
+				return fmt.Errorf("append %s: %w", d.name, err)
+			}
 		}
 		// Marked seen before the flush: a row and its entry
 		// become visible in the same flushAppenders, entry first.

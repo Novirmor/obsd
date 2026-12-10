@@ -316,6 +316,8 @@ func (s *Store) finishAppendGroup(sb *signalBuf, bytes int64) error {
 		if err := s.flushAppenders(sb); err != nil {
 			return err
 		}
+	} else if err := s.drainDictArrow(sb); err != nil {
+		return s.failAppenders(sb, err)
 	}
 	if limit := s.hotMax[sb.name]; sb.bytes.Add(bytes) >= limit && limit > 0 {
 		select {
@@ -477,6 +479,11 @@ func (s *Store) flushAppenders(sb *signalBuf) error {
 	ordered := orderedTables(g)
 	for _, t := range ordered {
 		for _, d := range g.dicts[t] {
+			if d.arrow != nil {
+				if err := s.flushVia(sb.conn, sb.arrow, d.arrow, d.app); err != nil {
+					return s.failAppenders(sb, err)
+				}
+			}
 			if err := d.app.Flush(); err != nil {
 				return s.failAppenders(sb, fmt.Errorf("append flush %s: %w", d.name, err))
 			}

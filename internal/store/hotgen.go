@@ -64,8 +64,13 @@ func (s *Store) createHotTable(sb *signalBuf, g *gen, t *Table) error {
 	if _, err := sb.conn.ExecContext(ctx, t.hotDDL(name).String()); err != nil {
 		return fmt.Errorf("create hot table: %w", err)
 	}
+	buf, columnar := newArrowBuf(t)
 	for _, c := range t.dictColumns() {
 		d := &genDict{name: dictName(name, c.Name), seen: map[uint64]struct{}{}}
+		if columnar {
+			d.arrow = newDictArrowBuf(d.name)
+			g.dictArrow = append(g.dictArrow, d.arrow)
+		}
 		if _, err := sb.conn.ExecContext(ctx, dictDDL(d.name).String()); err != nil {
 			return fmt.Errorf("create hot dictionary: %w", err)
 		}
@@ -79,7 +84,7 @@ func (s *Store) createHotTable(sb *signalBuf, g *gen, t *Table) error {
 		}
 		g.dicts[t] = append(g.dicts[t], d)
 	}
-	if buf, ok := newArrowBuf(t); ok {
+	if columnar {
 		g.names[t] = name
 		g.arrow[t] = buf
 		return nil
