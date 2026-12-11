@@ -1,6 +1,6 @@
 # Split Multi-Ingester and High Availability Plan
 
-**Status:** Implemented (Phases 1–5 on branch `feat/split-multi-ingester-ha`, 2026-12-06).
+**Status:** Shipped in `v0.2.0` (2026-12-10).
 
 ## 1. Goal and non-goals
 
