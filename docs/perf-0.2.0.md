@@ -1,7 +1,10 @@
 # 0.2.0 performance measurements
 
 **Status:** dated report (2026-12-08 to 2026-12-10). It keeps the numbers it
-measured; later builds get their own report.
+measured; later builds get their own report. Section 5 (2026-12-10) follows
+up the traces regression of section 2. Isolated trace-ingest trials do not
+pin it on this round: both builds have the same median, and both have
+occasional stalls.
 
 The 0.2.0 [CHANGELOG](../CHANGELOG.md) entries cite these numbers. They come
 from three kinds of measurement, all on one workstation (AMD Ryzen AI 7 PRO
@@ -93,3 +96,48 @@ container, build `3493781`, results cache on (the native stack has none):
 
 This is the same harness as the VPS scoreboard, but it ran on the
 workstation. Do not compare its numbers with the 0.1.0 VPS results.
+
+## 5. Update 2026-12-10: the traces regression in isolation
+
+Trials with `test/perf` `-write-shape spans-unique`:
+
+- 400,000 spans from 4 writers into an empty standalone store.
+- `docker-compose.modes.yml` limits: 2 CPU, 512 MiB, `GOMEMLIMIT` 96 MiB,
+  DuckDB `memory_limit` 192 MB.
+- A fresh volume per trial, images in alternating order, the same
+  workstation (CPU governor `powersave`).
+
+Spans per second, by series:
+
+| Series | Image | Trials | Below 130k | Median |
+|---|---|---:|---:|---:|
+| 1 | `9e31075` (before the round) | 10 | 0 | 151,430 |
+| 1 | 0.2.0 | 10 | 3 | 154,041 |
+| 2 | 0.2.0 | 10 | 4 | 146,080 |
+| 2 | 0.2.0 without the Arrow buffer pool | 10 | 0 | 149,045 |
+| 3 | 0.2.0 | 10 | 5 | 121,625 |
+| 3 | without the pool, clean build | 10 | 3 | 146,452 |
+| 4 | `9e31075` | 10 | 1 | 145,754 |
+| 4 | without the pool | 10 | 2 | 145,927 |
+| 5 | `9e31075` | 12 | 1 | 148,689 |
+| 5 | 0.2.0 | 12 | 0 | 153,412 |
+
+- **The fast trials are equally fast** in every build, at 145k to 165k
+  spans/s.
+- **Every build sometimes stalls**, to between a third and two thirds of
+  that. The stalls cluster in time: one series hits both images, the next
+  hits neither.
+- **CPU profile of a stalled trial:** about twice the CPU of a fast one,
+  spent in the lake flushes during ingest (`flushLoop` → `flushTable`, DuckDB
+  and libc) and in Arrow materialization.
+- **What the per-trial metrics in series 5 rule out:** DuckDB spill, GC
+  CPU, flush count, peak DuckDB memory and backlog. None of them separates
+  stalled trials from fast ones.
+- **Removing the Arrow buffer pool** looked like the fix after series 2. The
+  clean build in series 3 and 4 stalled as well, so the change was not
+  kept.
+
+Verdict: this host does not resolve the traces regression. The stall rate
+leans towards 0.2.0 (12 of 42 trials against 2 of 32 for `9e31075`). Its
+clustering in time points at the host, and the medians do not differ.
+Settling it needs the VPS A/B ([`perf-ab`](../.agents/skills/perf-ab/SKILL.md)).

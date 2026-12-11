@@ -70,10 +70,10 @@ def broken_links(
 
 
 def main() -> int:
-    root = subprocess.check_output(
-        ["git", "rev-parse", "--show-toplevel"], text=True, cwd=os.path.dirname(os.path.abspath(__file__))
-    ).strip()
-    os.chdir(root)
+    # The repository root is this file's parent's parent. Not `git rev-parse
+    # --show-toplevel`: under a git hook GIT_DIR is set, and git then takes
+    # the current directory (tools/) as the work tree.
+    os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     files = subprocess.check_output(
         ["git", "-c", "core.quotepath=off", "ls-files", "-co", "--exclude-standard", "*.md"], text=True
     ).splitlines()

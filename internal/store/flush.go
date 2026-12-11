@@ -132,25 +132,45 @@ func (s *Store) materializeArrow(sb *signalBuf, g *gen) error {
 			conn.Close()
 		}
 	}()
+	open := func(what string) error {
+		if conn != nil {
+			return nil
+		}
+		var err error
+		conn, err = s.DB.Conn(context.Background())
+		if err == nil {
+			err = conn.Raw(func(dc any) error {
+				var err error
+				ar, err = duckdb.NewArrowFromConn(dc.(driver.Conn))
+				return err
+			})
+		}
+		if err != nil {
+			s.failAppenders(sb, err)
+			return fmt.Errorf("arrow materialize %s: %w", what, err)
+		}
+		return nil
+	}
+	// Dictionary entries first: a row must not be visible before its entry.
+	for _, d := range g.dictArrow {
+		if len(d.pending) == 0 {
+			continue
+		}
+		if err := open(d.name); err != nil {
+			return err
+		}
+		if err := s.insertDictArrowOn(conn, ar, d); err != nil {
+			s.failAppenders(sb, err)
+			return err
+		}
+	}
+	g.releaseDictArrow()
 	for t, buf := range g.arrow {
 		if buf.rows == 0 {
 			continue
 		}
-		if conn == nil {
-			var err error
-			conn, err = s.DB.Conn(context.Background())
-			if err != nil {
-				s.failAppenders(sb, err)
-				return fmt.Errorf("arrow materialize %s: %w", t.Name, err)
-			}
-			if err := conn.Raw(func(dc any) error {
-				var err error
-				ar, err = duckdb.NewArrowFromConn(dc.(driver.Conn))
-				return err
-			}); err != nil {
-				s.failAppenders(sb, err)
-				return fmt.Errorf("arrow materialize %s: %w", t.Name, err)
-			}
+		if err := open(t.Name); err != nil {
+			return err
 		}
 		if err := s.insertArrowOn(conn, ar, g, t, buf); err != nil {
 			s.failAppenders(sb, err)

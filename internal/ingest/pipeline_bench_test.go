@@ -201,4 +201,29 @@ func BenchmarkSpanAppend(b *testing.B) {
 	}
 }
 
+// BenchmarkSpanAppendUnique appends spans whose attribute sets are all new,
+// so every row also writes two dictionary entries (attrs and the resource
+// attributes of its batch), as with per-request ids in span attributes.
+func BenchmarkSpanAppendUnique(b *testing.B) {
+	s := testutil.Store(b, nil)
+	batches := make([]*store.Batch, b.N)
+	for i := range batches {
+		td := benchTraces(100)
+		rs := td.ResourceSpans().At(0)
+		rs.Resource().Attributes().PutStr("instance", fmt.Sprintf("%08x", i))
+		spans := rs.ScopeSpans().At(0).Spans()
+		for j := 0; j < spans.Len(); j++ {
+			spans.At(j).Attributes().PutStr("request", fmt.Sprintf("%08x", i*100+j))
+		}
+		batches[i], _ = ingest.ConvertTraces("t1", td)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if err := s.Append(store.SignalTraces, batches[i]); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 var _ = io.Discard

@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -128,7 +129,10 @@ class ReportTest(unittest.TestCase):
 
     def test_detect_version_falls_back_to_version_file(self):
         orig_cwd = Path.cwd()
-        with tempfile.TemporaryDirectory() as tmp:
+        # Under a git hook GIT_DIR points at the repository, and git describe
+        # would then succeed outside it.
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.dict(os.environ, env, clear=True):
             root = Path(tmp)
             (root / ".version").write_text("v0.1.0\n", encoding="utf-8")
             try:

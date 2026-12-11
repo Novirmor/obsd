@@ -198,12 +198,20 @@ type gen struct {
 	// arrow buffers the generation's rows for tables that append
 	// columnar (see arrowbuf.go); nil entries use the appender.
 	arrow map[*Table]*arrowBuf
+
+	// dictArrow buffers the new dictionary entries of those tables (see
+	// dictarrow.go). It outlives dicts, which rotate closes, until
+	// materializeArrow has inserted it.
+	dictArrow []*dictArrowBuf
 }
 
 type genDict struct {
 	name string
 	app  *duckdb.Appender
 	seen map[uint64]struct{}
+	// arrow, when set, takes the new entries instead of app (tables whose
+	// rows are Arrow-buffered).
+	arrow *dictArrowBuf
 }
 
 // hotMaxEnv names the per-signal overrides of ingest.hot_max_bytes. Logs
@@ -457,6 +465,7 @@ func (s *Store) Close(ctx context.Context) error {
 		for _, buf := range sb.cur.arrow {
 			buf.release()
 		}
+		sb.cur.releaseDictArrow()
 		for _, app := range sb.cur.apps {
 			app.Close()
 		}

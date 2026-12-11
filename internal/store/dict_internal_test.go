@@ -146,3 +146,47 @@ func TestDictFailedGroupRetry(t *testing.T) {
 		t.Fatalf("rows = %q, want %q", got, want)
 	}
 }
+
+// Pending dictionary entries reach the hot dictionary by each of the three
+// paths (drained past dictArrowMax, made visible, inserted at rotation by
+// materializeArrow), and every row keeps its own attribute set, in the hot
+// buffer and the lake.
+func TestDictArrowEntriesPendingAtRotation(t *testing.T) {
+	st := openTestStore(t)
+	ctx := t.Context()
+	labels := model.Labels{{Name: "app", Value: "uniq"}}
+	appendN := func(from, to int) {
+		var b Batch
+		for i := from; i < to; i++ {
+			b.Add(Logs, LogRow(logRec(i, labels, model.Labels{{Name: "req", Value: fmt.Sprint(i)}})))
+		}
+		if err := st.Append(SignalLogs, &b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(stage string, want int) {
+		t.Helper()
+		sn, err := st.Acquire(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sn.Release()
+		var n, distinct, bad int
+		q := "SELECT count(*), count(DISTINCT attrs::VARCHAR), count(*) FILTER (WHERE attrs IS NULL OR attrs['req'] <> regexp_extract(body, '[0-9]+$')) FROM " + sn.From(Logs).String()
+		if err := st.DB.QueryRowContext(ctx, q).Scan(&n, &distinct, &bad); err != nil {
+			t.Fatal(err)
+		}
+		if n != want || distinct != want || bad != 0 {
+			t.Fatalf("%s: rows=%d distinct attrs=%d mismatched=%d, want %d, %d, 0", stage, n, distinct, bad, want, want)
+		}
+	}
+	appendN(0, dictArrowMax+10) // drained while appending
+	appendN(dictArrowMax+10, dictArrowMax+310)
+	st.makeVisible() // the next 300 through flushAppenders
+	check("hot", dictArrowMax+310)
+	appendN(dictArrowMax+310, dictArrowMax+610)
+	if err := st.Flush(ctx); err != nil { // the rest through materializeArrow
+		t.Fatal(err)
+	}
+	check("lake", dictArrowMax+610)
+}
