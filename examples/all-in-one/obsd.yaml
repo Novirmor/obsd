@@ -1,0 +1,9 @@
+preset: small
+storage:
+  catalog: {type: duckdb, dsn: /data/catalog.ducklake}
+  local_data_path: /data/parquet
+  extension_dir: /opt/duckdb_extensions
+ingest:
+  flush_interval: 15s
+query:
+  duckdb: {threads: 2, memory_limit: 512MB, temp_directory: /data/spill}

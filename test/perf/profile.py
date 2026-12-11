@@ -95,6 +95,11 @@ def main() -> int:
         default="",
         help="comma-separated profile names to skip (e.g. allocs,threadcreate)",
     )
+    ap.add_argument(
+        "--analyze",
+        action="store_true",
+        help="generate interactive flame graphs, .folded stacks, and summary.md after capture",
+    )
     args = ap.parse_args()
 
     name = args.name or time.strftime("profile-%Y%m%d-%H%M%S")
@@ -156,6 +161,13 @@ def main() -> int:
     print(f"  go tool pprof -http=:0 -diff_base=OLD/heap.pprof {rel}/heap.pprof")
     if (out / "trace.out").exists():
         print(f"  go tool trace {rel}/trace.out")
+    if args.analyze:
+        import analyze
+
+        analyze.analyze_bundle(out, out=out)
+        print(f"  dashboard: {rel}/index.html")
+    else:
+        print(f"  task perf:analyze DIR={rel}")
     return 0
 
 

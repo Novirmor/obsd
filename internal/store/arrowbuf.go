@@ -27,7 +27,6 @@ import (
 
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/apache/arrow-go/v18/arrow/array"
-	"github.com/apache/arrow-go/v18/arrow/memory"
 	"github.com/duckdb/duckdb-go/v2"
 	"github.com/novirmor/obsd/internal/model"
 
@@ -138,7 +137,7 @@ func newArrowBuf(t *Table) (*arrowBuf, bool) {
 	if !ok {
 		return nil, false
 	}
-	return &arrowBuf{schema: schema, specs: specs, rb: array.NewRecordBuilder(memory.DefaultAllocator, schema)}, true
+	return &arrowBuf{schema: schema, specs: specs, rb: array.NewRecordBuilder(arrowAlloc, schema)}, true
 }
 
 // hotColumnNames is the hot table's column list, comma separated.
@@ -173,6 +172,7 @@ func appendArrowRows(buf *arrowBuf, rows [][]any, dicts []*genDict) error {
 		return nil
 	}
 	rb := buf.rb
+	rb.Reserve(len(rows))
 	for _, r := range rows {
 		for i, sp := range buf.specs {
 			if sp.pos >= len(r) {
@@ -287,14 +287,16 @@ func appendArrowSamples(buf *arrowBuf, b *Batch) error {
 		return nil
 	}
 	rb := buf.rb
+	rb.Reserve(len(b.Samples))
 	tenant := rb.Field(0).(*array.StringBuilder)
+	tenant.ReserveData(len(b.Samples) * len(b.SampleTenant))
 	series := rb.Field(1).(*array.Uint64Builder)
 	ts := rb.Field(2).(*array.TimestampBuilder)
 	value := rb.Field(3).(*array.Float64Builder)
 	for _, p := range b.Samples {
 		tenant.Append(b.SampleTenant)
 		series.Append(p.SeriesID)
-		ts.AppendTime(time.UnixMilli(p.T).UTC())
+		ts.Append(arrow.Timestamp(p.T * 1000))
 		if p.Stale {
 			value.AppendNull()
 		} else {

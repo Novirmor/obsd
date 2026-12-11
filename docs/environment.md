@@ -13,7 +13,7 @@ prefixes. These are existing interfaces, not interchangeable aliases.
 
 | Variable | Default | Meaning |
 |:---|:---|:---|
-| `OBSD_WAL_BACKEND` | `auto` | `auto`: use Valkey shared WAL when `OBSD_WAL_REDIS_ADDR` or `OBSD_REDIS_ADDR` is configured for an ingester, otherwise local files (or off when `OBSD_WAL_DIR=off`). `local`: always use local WAL files. `redis`: require Valkey shared WAL (fail startup if unreachable). `off`: disable WAL. |
+| `OBSD_WAL_BACKEND` | `auto` | `auto` and `local`: local WAL files (off when `OBSD_WAL_DIR=off`), also when Valkey is configured. `redis`: Valkey shared WAL (`OBSD_WAL_REDIS_ADDR` or `OBSD_REDIS_ADDR`), needed for multi-ingester HA; it is only as durable as that Valkey, so run it with `appendonly yes` + `appendfsync always` or set `OBSD_WAL_REDIS_WAIT_REPLICAS` (obsd logs a warning otherwise). Rows replayed from a local WAL are flushed to the lake before the switch. `off`: disable WAL. |
 | `OBSD_WAL_DIR` | `<catalog dsn>.obsd-wal` for a file catalog; beside the DuckDB temp directory for postgres; otherwise off | Write-ahead log directory, one log per signal. `off` disables the WAL: ACKed hot data can be lost on a crash. An explicit directory enables the WAL even without the `ingest` role. |
 | `OBSD_WAL_REDIS_ADDR` | unset (falls back to `OBSD_REDIS_ADDR`) | Dedicated Valkey/Redis `host:port` for the shared ingester WAL (no-TTL keys, `noeviction` policy recommended). |
 | `OBSD_WAL_REDIS_WAIT_REPLICAS` | `0` | Ingester only: if `> 0`, run Valkey `WAIT <n> 1000` after each WAL segment write to wait for synchronous replica acknowledgement before ACKing writes. |
@@ -44,7 +44,7 @@ prefixes. These are existing interfaces, not interchangeable aliases.
 | `OBSD_LEASE_HEARTBEAT` | `500ms` | Ingester only: interval between cluster lease renewals in Valkey (`>= 100ms`, whole milliseconds). |
 | `OBSD_LEASE_TTL` | `2s` | Cluster lease expiration window without a heartbeat before an ingester is classified as orphaned (`>= 300ms` and `>= 3 * OBSD_LEASE_HEARTBEAT`, whole milliseconds). |
 | `OBSD_PEER_FORWARD` | `on` | Ingester only: `on` or `off`. When `on` and Valkey discovery is active, ingesters shard writes across healthy peers by consistent hash with automatic local fallback. |
-| `OBSD_PEER_FORWARD_TIMEOUT` | `750ms` | Ingester only: per-request HTTP timeout for `/internal/v1/ingest/*` peer forwarding before falling back to local ingest (`>= 1ms`, whole milliseconds). |
+| `OBSD_PEER_FORWARD_TIMEOUT` | `750ms` | Ingester only: per-request HTTP timeout for `/internal/v1/ingest/*` peer forwarding (`>= 1ms`, whole milliseconds). After a failure the ingester writes the sub-batch locally only if it wins the sub-batch's Valkey claim; if the peer holds the claim for this long again, the write fails with `503` and the client retries. |
 | `OBSD_HOT_GRACE` | `5s` | Ingester only: how long flushed generations stay readable for queriers that pinned an older lake version. A querier older than that gets a 409 and retries on a newer snapshot. |
 | `OBSD_HOT_READ_TIMEOUT` | `2s` | Querier only: per-ingester HTTP timeout for `POST /internal/v1/hot` when reading unflushed hot data in parallel (`>= 1ms`, whole milliseconds). |
 | `OBSD_HOT_READ_WAIT` | `3s` | Querier only: total budget to wait and retry (exponential backoff) when an ingester is unreachable or `orphaned` while another ingester takes over its Valkey WAL (`0` disables wait-and-retry, whole milliseconds). |
@@ -55,6 +55,11 @@ prefixes. These are existing interfaces, not interchangeable aliases.
 | Variable | Default | Meaning |
 |:---|:---|:---|
 | `OBSD_HTTP_READ_TIMEOUT` | `2m` | Time a client gets to send a whole HTTP request, body included, on every HTTP listener. It stops a client from holding a connection by sending a body slowly. `0` turns it off. Responses have no write timeout; `query.timeout` bounds query work. |
+| `OBSD_SCRAPE_CONFIG` | unset | Path to a Prometheus-compatible YAML file (`scrape_configs`, `remote_write`, `global`). Required for `-roles scrape` and `-roles agent`; optional on `ingest` nodes to enable embedded exporter scraping. |
+| `OBSD_RULE_CONFIG` | unset | Path to a Prometheus-compatible YAML file (`rule_files`, `alerting.alertmanagers`, `remote_write`, `global`). Required for `-roles rule`. |
+| `OBSD_RULE_QUERY_URL` | unset | Remote Prometheus HTTP API base URL queried by `-roles rule` (required for standalone `-roles rule`; optional override when combined with `query`). |
+| `OBSD_RULE_EXTERNAL_URL` | `http://localhost:9090` | External URL included in Alertmanager notifications sent by the ruler. |
+| `OBSD_RULE_TENANT` | `auth.default_tenant` | Tenant ID used by the ruler for rule queries and recording rule writes. |
 
 ## Diagnostics and experiments
 

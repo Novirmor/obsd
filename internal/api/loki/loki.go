@@ -122,6 +122,8 @@ func (a *API) push(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Retry-After", "1")
 			case errors.Is(err, store.ErrBacklog):
 				w.Header().Set("Retry-After", ingest.BacklogRetryAfter)
+			case errors.Is(err, ingest.ErrPeerUncertain):
+				w.Header().Set("Retry-After", "1")
 			}
 			http.Error(w, err.Error(), code)
 			return

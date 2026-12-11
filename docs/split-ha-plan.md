@@ -221,9 +221,13 @@ Each ingester process uses a unique `node_id` (16-hex random ID at startup, or
 #### Normal write and flush path (`OBSD_WAL_BACKEND`)
 
 - `OBSD_WAL_BACKEND` accepts `auto` (default), `local`, `redis`, or `off`:
-  - `auto` selects `redis` when the `ingest` role runs with a `postgres`
-    catalog and `OBSD_REDIS_ADDR` (or `OBSD_WAL_REDIS_ADDR`) is set, and
-    `local` otherwise (preserving standalone behavior).
+  - `auto` selects `local`. (Until 2026-12-09 it selected `redis` on a
+    `postgres` catalog with Valkey configured; that silently moved the WAL of
+    every 0.1 split deployment into a non-persistent Valkey, so the shared
+    WAL is now opt-in with `redis`.)
+  - Switching a node from a local WAL to `redis` first flushes the rows
+    replayed from the local segments, so they are in the lake before those
+    segments are removed.
 - In `redis` mode, `signalBuf`'s write-group syncer encodes each coalesced
   batch using the existing framed record format, compresses the payload with S2
   (`klauspost/compress/s2`, tagged in the record header so local and compressed
@@ -305,6 +309,13 @@ without requiring a dedicated distributor deployment:
      draining — but *not* `4xx` validation/limit rejection or local backlog
      exhaustion), the receiving ingester **writes that sub-batch locally** into
      its own WAL and hot buffer.
+   - Each sub-batch carries a claim id (`X-Obsd-Forward-Id`). The peer sets
+     `obsd:fwd:<id>` with `SET NX` before writing and marks it done after; the
+     origin falls back only if its own `SET NX` on that key wins. If the peer
+     holds the claim past the forward timeout, the request fails with `503`
+     and the client retries it, instead of risking a duplicate. (Until
+     2026-12-10 a timeout always fell back, so a peer that wrote the rows but
+     answered late made them land twice.)
    - Because queriers union hot buffers across all ingesters, local fallback
      preserves 100% read/write correctness with zero client-visible `5xx`
      errors during rolling restarts, autoscaling, or sudden node death.
@@ -395,7 +406,7 @@ and are validated at startup through `internal/envvar`:
 |:---|:---|:---|
 | `OBSD_ADVERTISE_URL` | unset | Internal `http://host:port` base URL advertised by an ingester in Valkey for querier hot reads and peer forwarding. Required for dynamic Valkey discovery and peer forwarding; if unset, ingester runs without Valkey registration. |
 | `OBSD_NODE_ID` | random 16-hex per start (or persisted local WAL `node` file in `local` mode) | Optional explicit node identifier for logs and metrics; automatically rotated if fenced out after a lease expiry. |
-| `OBSD_WAL_BACKEND` | `auto` | `auto` (`redis` when `ingest` + Postgres catalog + Redis configured; else `local`), `local`, `redis`, or `off`. |
+| `OBSD_WAL_BACKEND` | `auto` | `auto` (= `local`), `local`, `redis` (shared Valkey WAL, opt-in), or `off`. |
 | `OBSD_WAL_REDIS_ADDR` | `OBSD_REDIS_ADDR` | Optional dedicated Valkey `host:port` for WAL segments and cluster leases, isolating durability traffic from `volatile-lru` results caching. |
 | `OBSD_WAL_REDIS_WAIT_REPLICAS` | `0` | When `> 0`, appends Valkey `WAIT <n> 1000` before write ACK so WAL records reach `n` Valkey replicas before acknowledgement. |
 | `OBSD_LEASE_HEARTBEAT` | `500ms` | Interval between ingester lease renewals in Valkey (`>= 100ms`). |

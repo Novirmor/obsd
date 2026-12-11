@@ -19,7 +19,9 @@ use. Grafana reads from it through the Prometheus, Loki and Jaeger APIs. It is
 written in Go.
 
 - **In:**
-  - Prometheus remote write 1.0
+  - Prometheus remote write 1.0 and 2.0 (`io.prometheus.write.v2.Request`)
+  - Built-in Prometheus exporter scraping (`-roles scrape` or lightweight `-roles agent`)
+  - Prometheus alerting & recording rules (`-roles rule`, integrated or standalone remote)
   - OTLP gRPC `:4317` and HTTP `:4318`, for metrics, logs and traces
   - Loki push
 - **Out:**
@@ -39,15 +41,16 @@ written in Go.
 
 ```mermaid
 flowchart LR
-  subgraph Collectors["Write protocols"]
-    RW["Prometheus remote_write 1.0"]
+  subgraph Collectors["Write & scrape protocols"]
+    RW["Prometheus remote_write 1.0 & 2.0"]
+    SCRAPE["Built-in scraper & agent (-roles scrape/agent)"]
     OTLP["OTLP gRPC :4317 / HTTP :4318"]
     LOKI["Loki push"]
   end
 
-  subgraph Ingest["Ingest path"]
+  subgraph Ingest["Ingest path (1..K HA ingesters)"]
     NORM["Normalize & tenant limits"]
-    WAL["WAL (durable ACKs)"]
+    WAL["WAL (local / shared Valkey S2)"]
     HOT["In-memory DuckDB hot buffer"]
   end
 
@@ -56,23 +59,25 @@ flowchart LR
     PARQ["Parquet files (local disk or S3)"]
   end
 
-  VALKEY["Valkey (split only: results cache + late marks)"]
+  VALKEY["Valkey (split: cache, late marks, HA leases/WAL)"]
 
-  subgraph Query["Query engine (DuckDB: lake ∪ hot)"]
+  subgraph Query["Query engine & ruler (DuckDB: lake ∪ hot)"]
     PROM["Prometheus HTTP API (PromQL → SQL)"]
     LOG["Loki HTTP API (LogQL → SQL)"]
     JAE["Jaeger HTTP API (Span SQL)"]
+    RULE["Ruler (-roles rule → RW 2.0 / Alertmanager)"]
   end
 
-  RW & OTLP & LOKI --> NORM
+  RW & SCRAPE & OTLP & LOKI --> NORM
   NORM --> WAL
   NORM --> HOT
   HOT -- "1-tx flush" --> CAT & PARQ
-  HOT -. "late marks" .-> VALKEY
+  HOT -. "late marks & HA WAL" .-> VALKEY
   CAT & PARQ -- "pinned snapshot + Parquet" --> Query
   HOT -- "unflushed gens (local / Arrow IPC)" --> Query
   VALKEY <-. "query cache" .-> Query
   PROM & LOG & JAE --> GRAF["Grafana"]
+  PROM -.-> RULE
 ```
 
 </details>
@@ -81,7 +86,7 @@ flowchart LR
 
 | | |
 |---|---|
-| Release | **0.1.0**, 2026-12-01 (tag `v0.1.0`; built locally from source, no prebuilt container image yet) |
+| Release | **0.2.0**, 2026-12-10 (tag `v0.2.0`; built locally from source, no prebuilt container image yet; previous: `v0.1.0`) |
 | Maturity | **Experimental.** A young, 0.x project: expect changes; see below |
 | PromQL conformance (official suite, 661 queries, against Prometheus 3.7) | 661 / 661, also with native histograms enabled |
 | Upstream Prometheus, Loki, Jaeger and OTLP cases, including native histograms | 80 / 80 |
@@ -147,7 +152,7 @@ docker compose up -d --build --wait
 ../smoke.sh http://localhost:14318 http://localhost:19091
 ```
 
-- **Scraping & client configs:** obsd does not scrape targets itself; Prometheus (agent mode), Grafana Alloy and OpenTelemetry Collector configs are in [`examples/clients/`](examples/clients/) (see [`examples/`](examples/README.md)).
+- **Scraping, agent, ruler & external collectors:** obsd can scrape Prometheus targets directly (`-roles scrape`, or `-roles agent` with zero DuckDB/Parquet footprint shipping Remote Write 2.0) and evaluate alerting/recording rules (`-roles rule`). See all six runnable stacks (`standalone/`, `all-in-one/`, `split/`, `split-ha/`, `agent/`, `ruler/`) and external collector configs (`clients/`) in [`examples/`](examples/README.md).
 
 **Querying with `curl`:**
 
@@ -172,9 +177,9 @@ task test:l3       # CI gate (unit + py + standalone smoke, no Docker)
 
 | Setup | Use it when |
 |---|---|
-| **Standalone** (default) | One machine and one disk are enough. Smallest footprint (**335 MiB** peak for the whole stack) and freshest data (**22 ms**). |
-| **Split** | Read queries need horizontal scaling (`1..N` stateless queriers), or data must live in S3. Single ingester (`ingest,compact`) + Postgres + S3 + Valkey (Redis-compatible) + persistent WAL volume. |
-| **Prometheus, Loki and Jaeger** | Sustained ingest throughput, sub-10 ms freshness or alerting rules matter most. |
+| **Standalone** (default) | One machine and one disk are enough. Smallest footprint (**335 MiB** peak for the whole stack in `v0.1.0` VPS benchmark) and freshest data (**22 ms**). Add `-scrape-config` and `-rule-config` for integrated scraping and alerting/recording rules ([`examples/all-in-one/`](examples/all-in-one/)). |
+| **Split / Split HA** | Read or write paths need horizontal scaling (`1..N` stateless `query` nodes and `1..K` `ingest,compact` nodes via Valkey leases + shared S2 WAL + peer forwarding), or data must live in S3 over Postgres + S3 + Valkey ([`examples/split/`](examples/split/), [`examples/split-ha/`](examples/split-ha/)). |
+| **Prometheus, Loki and Jaeger** | Sustained large-corpus metrics/trace ingest throughput or sub-10 ms freshness matter most. |
 
 The measurements behind this table, durability notes and sizing are in
 [architecture and recommended setups](docs/architecture.md).
@@ -201,22 +206,15 @@ The measurements behind this table, durability notes and sizing are in
   trusted network and restrict `/internal/*`, `/api/v1/admin/*`,
   `/api/v1/status/lake`, and `/metrics` (all share `:9090`; see
   [SECURITY.md](SECURITY.md)).
-- **Native histograms come from remote write 1.0 and, as an option, OTLP.**
+- **Native histograms come from remote write 1.0, remote write 2.0, and, as an option, OTLP.**
   - Integer, float and NHCB histograms are stored and served in `query`
     and `query_range`.
   - OTLP exponential histograms are converted to classic buckets by
     default. `OBSD_OTLP_EXP_HISTOGRAMS=native` stores them as native
     histograms, as Prometheus does.
-  - Remote write 2.0 is rejected with a clear error.
-- **No alerting or recording rules.** `/api/v1/rules` and `/api/v1/alerts`
-  return empty lists. Keep a ruler or Prometheus for alerting.
-- **The WAL is local.** Unflushed writes survive a restart only if the
-  ingester's WAL directory survives too: mount it on a persistent volume.
+- **The WAL is local and node-scoped unless `OBSD_WAL_BACKEND=redis` is set.** In standalone or single-ingester split mode, mount the WAL on a persistent volume. In split HA mode the shared Valkey WAL enables exact-once orphan takeover, but it is only as durable as Valkey: enable AOF (`appendfsync always`) or replicas ([environment](docs/environment.md)).
 - **Split hot reads need configuration.** A querier sees unflushed data only
   with `OBSD_INGESTER_URLS`. Without it, data appears after a flush.
-- **Single ingester (no ingester HA yet).** In split mode, `query` replicas
-  scale horizontally (`1..N`); `ingest` is currently a single writer with a
-  local WAL (ingester HA is planned on the [roadmap](docs/roadmap.md)).
 - **Error edge cases differ from Prometheus.**
   - Duplicate-labelset errors are detected only in the final result.
   - With NaN ties, `topk`/`bottomk` can pick different series than
@@ -241,12 +239,14 @@ internal/ingest          remote write, OTLP, Loki push conversion, limits
 internal/query/promql    PromQL→SQL compiler + engine      internal/query/sqlfn   SQL macros + Go UDFs
 internal/query/logql     LogQL parser, pipeline, engine    internal/query/traces  span queries
 internal/api/{prom,loki,jaeger}   HTTP APIs                internal/server        wiring, roles, loops
-internal/model           label sets, series ids   internal/envvar  OBSD_* variable parsing
+internal/scraper         Prometheus SD + scraping   internal/agent         lightweight RW 2.0 agent
+internal/ruler           alerting & recording rules internal/envvar        OBSD_* variable parsing
+internal/model           label sets, series ids
 tools/                   L1 helpers: link check, docs-vs-code check
 taskfiles/               modular Taskfile groups (test, dev, perf, vps, security)
-examples/                runnable standalone/split stacks, client configs, smoke test
+examples/                runnable standalone, all-in-one, split, split-ha, agent & ruler stacks; smoke test
 deploy/                  compose files for the demo, e2e, compare and bench stacks; Grafana + Perses provisioning
-test/                    e2e, upstream fixtures, PromQL compliance (separate module), perf harness
+test/                    e2e (incl. HA & RW 2.0), upstream fixtures, PromQL compliance, perf & flamegraph harness (`flamegraph.py`, `analyze.py`)
 docs/                    documentation, architecture diagrams and guides
 .github/workflows/       GitHub Actions CI: one job each for L1, L2, L3
 .agents/skills/          agent skills: workflows and subsystem rules (.claude/skills links here)

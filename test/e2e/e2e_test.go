@@ -23,6 +23,7 @@ import (
 	"github.com/klauspost/compress/snappy"
 	"github.com/prometheus/prometheus/model/histogram"
 	"github.com/prometheus/prometheus/prompb"
+	writev2 "github.com/prometheus/prometheus/prompb/io/prometheus/write/v2"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/plog/plogotlp"
@@ -283,8 +284,8 @@ func TestPromStack(t *testing.T) {
 	if code, body := c.raw("GET", "/api/v1/query", url.Values{"query": {"sum("}}, "", nil, nil); code != 400 || !strings.Contains(body, "bad_data") {
 		t.Fatalf("bad promql: %d %s", code, body)
 	}
-	if code, body := c.raw("POST", "/api/v1/write", nil, "application/x-protobuf;proto=io.prometheus.write.v2", []byte{0}, nil); code != 400 || !strings.Contains(body, "remote write 2.0") {
-		t.Fatalf("remote write 2.0: %d %s", code, body)
+	if code, body := c.raw("POST", "/api/v1/write", nil, "application/x-protobuf;proto=io.prometheus.write.v2.Request", []byte("not-snappy"), nil); code != 400 {
+		t.Fatalf("malformed remote write 2.0: %d %s", code, body)
 	}
 
 	// Flush to the lake and re-check: same answers from lake ∪ hot.
@@ -322,6 +323,56 @@ func TestPromStack(t *testing.T) {
 	other := anyList(c.with(map[string]string{"X-Scope-OrgID": "e2e-nobody"}).get("/api/v1/series", url.Values{"match[]": {`{job="e2e"}`}}))
 	if len(other) != 0 {
 		t.Fatalf("tenant isolation broken: %v", other)
+	}
+}
+
+func TestRemoteWriteV2(t *testing.T) {
+	c := stack(t)
+	now := time.Now().Truncate(time.Second)
+	metric := "e2e_rw2_" + runID
+
+	req := &writev2.Request{
+		Symbols: []string{
+			"",
+			"__name__", metric,
+			"job", "e2e-rw2",
+			"RW2 test gauge", "requests",
+		},
+		Timeseries: []writev2.TimeSeries{
+			{
+				LabelsRefs: []uint32{1, 2, 3, 4},
+				Samples: []writev2.Sample{
+					{Timestamp: now.UnixMilli(), Value: 123.5},
+				},
+				Metadata: writev2.Metadata{
+					Type:    writev2.Metadata_METRIC_TYPE_GAUGE,
+					HelpRef: 5,
+					UnitRef: 6,
+				},
+			},
+		},
+	}
+	raw, err := req.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := snappy.Encode(nil, raw)
+	code, respBody := c.raw("POST", "/api/v1/write", nil,
+		"application/x-protobuf;proto=io.prometheus.write.v2.Request",
+		body,
+		map[string]string{
+			"Content-Encoding":                  "snappy",
+			"X-Prometheus-Remote-Write-Version": "2.0.0",
+		})
+	if code != http.StatusNoContent {
+		t.Fatalf("RW 2.0 write: %d %s", code, respBody)
+	}
+	if v, ok := c.queryValue(metric, now.Add(time.Second)); !ok || v != 123.5 {
+		t.Fatalf("RW 2.0 query %s = %v ok=%v, want 123.5", metric, v, ok)
+	}
+	meta := anyMap(c.get("/api/v1/metadata", url.Values{"metric": {metric}}))
+	if len(anyList(meta[metric])) == 0 {
+		t.Fatalf("RW 2.0 metadata missing for %s: %v", metric, meta)
 	}
 }
 

@@ -22,11 +22,15 @@ import (
 )
 
 type API struct {
-	Engine    *promql.Engine
-	Ingest    *ingest.Service
-	Log       *slog.Logger
-	Retention time.Duration
-	Version   string
+	Engine        *promql.Engine
+	Ingest        *ingest.Service
+	Log           *slog.Logger
+	Retention     time.Duration
+	Version       string
+	Targets       func() map[string]any
+	Rules         func(ruleType string) map[string]any
+	Alerts        func() map[string]any
+	Alertmanagers func() map[string]any
 }
 
 type response struct {
@@ -77,9 +81,32 @@ func (a *API) RegisterRead(mux *http.ServeMux, wrap func(http.Handler) http.Hand
 	h("/api/v1/query_exemplars", func(w http.ResponseWriter, r *http.Request) { ok(w, []any{}) })
 	h("/api/v1/format_query", a.formatQuery)
 	h("/api/v1/parse_query", a.formatQuery)
-	h("/api/v1/rules", func(w http.ResponseWriter, r *http.Request) { ok(w, map[string]any{"groups": []any{}}) })
-	h("/api/v1/alerts", func(w http.ResponseWriter, r *http.Request) { ok(w, map[string]any{"alerts": []any{}}) })
+	h("/api/v1/rules", func(w http.ResponseWriter, r *http.Request) {
+		if a.Rules != nil {
+			ok(w, a.Rules(r.URL.Query().Get("type")))
+			return
+		}
+		ok(w, map[string]any{"groups": []any{}})
+	})
+	h("/api/v1/alerts", func(w http.ResponseWriter, r *http.Request) {
+		if a.Alerts != nil {
+			ok(w, a.Alerts())
+			return
+		}
+		ok(w, map[string]any{"alerts": []any{}})
+	})
+	h("/api/v1/alertmanagers", func(w http.ResponseWriter, r *http.Request) {
+		if a.Alertmanagers != nil {
+			ok(w, a.Alertmanagers())
+			return
+		}
+		ok(w, map[string]any{"activeAlertmanagers": []any{}, "droppedAlertmanagers": []any{}})
+	})
 	h("/api/v1/targets", func(w http.ResponseWriter, r *http.Request) {
+		if a.Targets != nil {
+			ok(w, a.Targets())
+			return
+		}
 		ok(w, map[string]any{"activeTargets": []any{}, "droppedTargets": []any{}})
 	})
 	h("/api/v1/status/buildinfo", func(w http.ResponseWriter, r *http.Request) {
@@ -371,18 +398,28 @@ func (a *API) formatQuery(w http.ResponseWriter, r *http.Request) {
 	ok(w, expr.Pretty(0))
 }
 
+func setRW2Headers(w http.ResponseWriter, samples, histograms int) {
+	w.Header().Set("X-Prometheus-Remote-Write-Written-Samples", strconv.Itoa(samples))
+	w.Header().Set("X-Prometheus-Remote-Write-Written-Histograms", strconv.Itoa(histograms))
+	w.Header().Set("X-Prometheus-Remote-Write-Written-Exemplars", "0")
+}
+
 func (a *API) remoteWrite(w http.ResponseWriter, r *http.Request) {
 	t, err := tenantFromWrite(r)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusUnauthorized)
 		return
 	}
+	v2 := ingest.IsRemoteWriteV2(r)
 	series, meta, size, rejected, err := ingest.DecodeRemoteWrite(r, a.Ingest.MaxBody)
 	if rejected > 0 {
 		// Same counter as samples rejected later in the write path.
 		a.Ingest.Stats.Rejected.Add(int64(rejected))
 	}
 	if err != nil {
+		if v2 {
+			setRW2Headers(w, 0, 0)
+		}
 		code := http.StatusBadRequest
 		if errors.Is(err, ingest.ErrDecodedTooLarge) {
 			code = http.StatusRequestEntityTooLarge
@@ -392,6 +429,9 @@ func (a *API) remoteWrite(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := a.Ingest.WriteSeries(t, series, meta, size)
 	if err != nil {
+		if v2 {
+			setRW2Headers(w, res.Samples, res.Histograms)
+		}
 		code := http.StatusInternalServerError
 		switch {
 		case errors.Is(err, ingest.ErrLimited):
@@ -404,9 +444,15 @@ func (a *API) remoteWrite(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, store.ErrBacklog):
 			code = http.StatusServiceUnavailable
 			w.Header().Set("Retry-After", ingest.BacklogRetryAfter)
+		case errors.Is(err, ingest.ErrPeerUncertain):
+			code = http.StatusServiceUnavailable
+			w.Header().Set("Retry-After", "1")
 		}
 		http.Error(w, err.Error(), code)
 		return
+	}
+	if v2 {
+		setRW2Headers(w, res.Samples, res.Histograms)
 	}
 	if res.Rejected > 0 && res.Reason != "" {
 		// Some samples were dropped; remote write treats 4xx as non-retryable.

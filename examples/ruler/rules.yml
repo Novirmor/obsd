@@ -1,0 +1,13 @@
+groups:
+  - name: obsd_self
+    interval: 15s
+    rules:
+      - record: obsd:ingested_samples:rate1m
+        expr: rate(obsd_ingested_samples_total[1m])
+      - alert: ObsdHotBufferFailed
+        expr: obsd_hot_buffer_failed > 0
+        for: 0s
+        labels:
+          severity: critical
+        annotations:
+          summary: obsd hot buffer failed

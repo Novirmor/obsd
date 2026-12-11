@@ -4,6 +4,7 @@ package ingest
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -207,14 +208,85 @@ func (w *MetricsWriter) forget(added []seriesKey, addedMeta []string) {
 	}
 }
 
+const (
+	maxPooledMetricPoints = 32768
+	maxPooledPrepSeries   = 4096
+)
+
+type preparedSeries struct {
+	name string
+	id   uint64
+	ls   model.Labels
+	n    int
+}
+
+var (
+	metricPointPool = sync.Pool{
+		New: func() any {
+			s := make([]store.MetricPoint, 0, 512)
+			return &s
+		},
+	}
+	preparedSeriesPool = sync.Pool{
+		New: func() any {
+			s := make([]preparedSeries, 0, 512)
+			return &s
+		},
+	}
+)
+
+func getMetricPoints(n int) *[]store.MetricPoint {
+	sp := metricPointPool.Get().(*[]store.MetricPoint)
+	*sp = slices.Grow((*sp)[:0], n)
+	return sp
+}
+
+func putMetricPoints(sp *[]store.MetricPoint) {
+	if cap(*sp) <= maxPooledMetricPoints {
+		*sp = (*sp)[:0]
+		metricPointPool.Put(sp)
+	}
+}
+
+func getPreparedSeries(n int) *[]preparedSeries {
+	sp := preparedSeriesPool.Get().(*[]preparedSeries)
+	*sp = slices.Grow((*sp)[:0], n)
+	return sp
+}
+
+func putPreparedSeries(sp *[]preparedSeries) {
+	if cap(*sp) <= maxPooledPrepSeries {
+		clear(*sp)
+		*sp = (*sp)[:0]
+		preparedSeriesPool.Put(sp)
+	}
+}
+
 // Write validates and appends series for a tenant.
 func (w *MetricsWriter) Write(tenant string, series []Series, meta []Metadata) (Result, error) {
 	total := 0
-	for i := range series {
-		total += len(series[i].Samples)
-	}
-	b := store.Batch{SampleTenant: tenant, Samples: make([]store.MetricPoint, 0, total)}
+	prepPtr := getPreparedSeries(len(series))
+	defer putPreparedSeries(prepPtr)
+	prep := *prepPtr
+
 	var res Result
+	for i := range series {
+		s := &series[i]
+		total += len(s.Samples)
+		ls := s.Labels.Normalize()
+		name := ls.Get(model.MetricName)
+		n := len(s.Samples) + len(s.Histograms)
+		var id uint64
+		if name != "" && n > 0 {
+			id = ls.Hash()
+		}
+		prep = append(prep, preparedSeries{name: name, id: id, ls: ls, n: n})
+	}
+	*prepPtr = prep
+
+	ptsPtr := getMetricPoints(total)
+	defer putMetricPoints(ptsPtr)
+	b := store.Batch{SampleTenant: tenant, Samples: *ptsPtr}
 	var added []seriesKey // series-days first written by this request
 	maxSeries := 0
 	if w.lim != nil {
@@ -229,32 +301,30 @@ func (w *MetricsWriter) Write(tenant string, series []Series, meta []Metadata) (
 	}
 	for i := range series {
 		s := &series[i]
-		ls := s.Labels.Normalize()
-		name := ls.Get(model.MetricName)
-		n := len(s.Samples) + len(s.Histograms)
-		if name == "" || n == 0 {
-			res.Rejected += n
+		ps := &prep[i]
+		if ps.name == "" || ps.n == 0 {
+			res.Rejected += ps.n
 			continue
 		}
-		id := ls.Hash()
-		days, nd, extra := w.collectUnseenDays(tenant, id, s)
+		days, nd, extra := w.collectUnseenDays(tenant, ps.id, s)
 		if nd+len(extra) > 0 && maxSeries > 0 && w.perT[tenant]+nd+len(extra) > maxSeries {
-			res.Rejected += n
+			res.Rejected += ps.n
 			res.Reason = ErrSeriesLimit.Error()
 			continue
 		}
 		if len(s.Histograms) > 0 {
 			// Before the rows are visible: a query must route to the
 			// Prometheus engine as soon as it can see a histogram sample.
-			w.st.NoteHistogramMetric(tenant, name)
+			w.st.NoteHistogramMetric(tenant, ps.name)
 		}
-		w.recordSeriesDays(&b, &added, tenant, name, id, ls, days, nd, extra)
-		appendSeriesPoints(&b, tenant, id, s)
+		w.recordSeriesDays(&b, &added, tenant, ps.name, ps.id, ps.ls, days, nd, extra)
+		appendSeriesPoints(&b, tenant, ps.id, s)
 		res.Samples += len(s.Samples)
 		res.Histograms += len(s.Histograms)
 	}
 	addedMeta := w.writeMetadata(&b, tenant, meta)
 	w.mu.Unlock()
+	*ptsPtr = b.Samples
 	if b.Len() > 0 {
 		if err := w.st.Append(store.SignalMetrics, &b); err != nil {
 			w.forget(added, addedMeta)

@@ -2,6 +2,35 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.2.0] - 2026-12-10
+
+### Added
+- **Multi-ingester HA in split mode:** horizontal write scaling (`1..K` `ingest,compact` nodes) with Valkey cluster leases, S2-compressed shared WAL (opt-in with `OBSD_WAL_BACKEND=redis`; needs a Valkey with AOF or replicas), exact-once orphan WAL takeover, consistent-hash peer forwarding with a local fallback that a per-sub-batch Valkey claim keeps from writing rows twice (an unknown outcome returns a retryable `503`), and querier wait-and-retry (`test:e2e-ha`, `examples/split-ha/`).
+- **Prometheus Remote Write 2.0:** full receiver (`io.prometheus.write.v2.Request`) supporting symbols tables, float samples, native histograms (integer, float, NHCB), metric metadata, and `X-Prometheus-Remote-Write-Written-*` response headers (`TestRemoteWriteV2`).
+- **Built-in scraper & lightweight agent:** `-roles scrape` (with Prometheus Service Discovery: `static`, `file`, `dns`, `docker`, `kubernetes`, plus live reload via `POST /-/reload` and `SIGHUP`) and `-roles agent` (zero DuckDB/Parquet footprint, shipping RW 2.0 to remote `obsd`, `examples/agent/`).
+- **Alerting & recording rules:** `-roles rule` evaluating PromQL recording rules (written locally or via RW 2.0) and alerting rules with Alertmanager dispatching (`examples/ruler/`, `examples/all-in-one/`).
+- **Flame graph & performance analysis toolkit:** `test/perf/flamegraph.py`, `test/perf/analyze.py`, and `task perf:flame`, `perf:analyze`, `perf:diff-profile`, `perf:bench-flame`.
+- **Examples:** added [`examples/all-in-one/`](examples/all-in-one/) and [`examples/split-ha/`](examples/split-ha/), plus updated [`examples/README.md`](examples/README.md) and [`examples/clients/prometheus.yml`](examples/clients/prometheus.yml).
+
+### Upgrading from 0.1.0
+- The WAL stays local by default (`OBSD_WAL_BACKEND=auto` means `local`), also in split deployments that set `OBSD_REDIS_ADDR`. Set `OBSD_WAL_BACKEND=redis` only for multi-ingester HA, on a Valkey with `appendonly yes` + `appendfsync always` or with replicas and `OBSD_WAL_REDIS_WAIT_REPLICAS`; obsd warns at start-up when the Valkey has neither.
+- When a node switches from a local WAL to `redis`, the rows replayed from the local segments are flushed to the lake before those segments are removed.
+
+### Performance
+Measured on a workstation, not on the 0.1.0 VPS; method, per-pass data and regressions in [docs/perf-0.2.0.md](docs/perf-0.2.0.md).
+- **RW 1.0 wire decoder (`promrw_wire`):** direct `protowire` decoder, arena slices, pooled HTTP/Snappy buffers, and per-request string interning (`DecodeRemoteWrite`: `-40.92%` sec/op, `-76.98%` B/op, `-95.22%` allocs/op). Its end-to-end A/B was too noisy to quote.
+- **PromQL `pointStore` & `rateSeriesIndex`:** pooled `pointBlock`/flat `spSlab` and zero-alloc `keyBuf` group lookups (`RateSeriesIndex`: `-94.43%` sec/op, `-99.61%` allocs/op; `GroupedRateLarge`: `-5.75%` sec/op, `-43.57%` allocs/op).
+- **Arrow buffer pool (`pooledArrowAllocator`):** power-of-2 `sync.Pool` buckets preserving 64-byte alignment (`Append`: `-16.70%` sec/op; `AppendParallel`: `-25.82%` B/op).
+- **Ingest, WAL & late-write marks:** pooled `MetricPoint`/series slices in `MetricsWriter`, `slices.Grow` pre-allocation in WAL/codec, pooled late-mark ID slices and idempotent `localMarks` (`MarkLate`: no allocations left; the all-late case `-62.73%` sec/op, the on-time case `+125.93%`, 0.40 → 0.90 µs).
+- **Loki & OTLP ingest:** zero-alloc `DetectLevel` (`-98.31%` sec/op), direct byte timestamp scan in `lokijson` (`-45.15%` sec/op), pooled buffers and pre-boxed row templates (`LokiConvert`: `-53.98%` sec/op, `-59.39%` allocs/op; `SpanConvert`: `-17.34%` sec/op, `-27.77%` allocs/op).
+- **End-to-end, allocation round (6-pass A/B against `main` before it, `--no-results-cache`):** at 2000 series, logs ingest `+11.1%`, metrics `+4.2%` and **traces `-12.3%`**. The mixed-dashboard log count median is `-35.0%` (lower is better) and all panels `-6.6%`. Working set is `-18.0%` in `query-2000` but `+10.8%` in `write-200` and `+8.3%` in `query-200`. The 200-series ingest rows were too noisy to judge.
+
+### Known Issues
+- Trace ingest at 2000 series was `12.3%` slower after the allocation round, in all 6 passes of its A/B. Not bisected yet ([docs/perf-0.2.0.md](docs/perf-0.2.0.md#2-end-to-end-ab-of-the-allocation-round)).
+- Mixed-dashboard tail latency under max-rate ingest remains higher than native Prometheus/Loki/Jaeger: p95 `151 ms` standalone and `210 ms` split against `34 ms` native (scoreboard profile on the workstation, 3 trials, results cache on).
+- Split HA: when one peer rejects its part of a write (`400`, `413`, `429`), the request fails as a whole, and the parts other ingesters already wrote are written again when the client retries.
+- No built-in authentication or TLS (run behind a reverse proxy on a trusted network; see `SECURITY.md`).
+
 ## [0.1.0] - 2026-12-01
 
 Initial public experimental release.

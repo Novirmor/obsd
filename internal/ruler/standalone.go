@@ -1,0 +1,262 @@
+package ruler
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/prometheus/prometheus/model/histogram"
+	"github.com/prometheus/prometheus/model/labels"
+	"github.com/prometheus/prometheus/storage"
+	"github.com/prometheus/prometheus/storage/remote"
+	tsdbagent "github.com/prometheus/prometheus/tsdb/agent"
+
+	"github.com/novirmor/obsd/internal/config"
+)
+
+// NoopAppendable returns a storage.AppendableV2 that discards all writes
+// (used when running alerting-only rules without remote_write or ingest).
+func NoopAppendable() storage.AppendableV2 {
+	return noopAppendable{}
+}
+
+type noopAppendable struct{}
+
+func (noopAppendable) AppenderV2(context.Context) storage.AppenderV2 { return noopAppender{} }
+
+type noopAppender struct{}
+
+func (noopAppender) Append(ref storage.SeriesRef, _ labels.Labels, _, _ int64, _ float64, _ *histogram.Histogram, _ *histogram.FloatHistogram, _ storage.AppendV2Options) (storage.SeriesRef, error) {
+	return ref, nil
+}
+func (noopAppender) Commit() error   { return nil }
+func (noopAppender) Rollback() error { return nil }
+
+// Standalone runs a lightweight remote Prometheus Ruler (-roles rule) with
+// zero DuckDB or Parquet footprint, querying a remote Prometheus API and
+// optionally shipping recording rules via Remote Write 2.0/1.0.
+type Standalone struct {
+	cfg     *config.Config
+	log     *slog.Logger
+	reg     *prometheus.Registry
+	rs      *remote.Storage
+	db      *tsdbagent.DB
+	runner  *Runner
+	ready   atomic.Bool
+	closeMu sync.Mutex
+	closed  bool
+}
+
+// NewStandalone constructs a standalone remote Ruler from cfg and OBSD_RULE_CONFIG / OBSD_RULE_QUERY_URL.
+func NewStandalone(cfg *config.Config, log *slog.Logger) (*Standalone, error) {
+	cfgPath := os.Getenv("OBSD_RULE_CONFIG")
+	if cfgPath == "" {
+		return nil, errors.New("rule role requires OBSD_RULE_CONFIG or -rule-config")
+	}
+	queryURL := os.Getenv("OBSD_RULE_QUERY_URL")
+	if queryURL == "" {
+		return nil, errors.New("standalone rule role requires OBSD_RULE_QUERY_URL")
+	}
+	extURL := os.Getenv("OBSD_RULE_EXTERNAL_URL")
+	if extURL == "" {
+		extURL = "http://localhost:9090"
+	}
+	tenant := os.Getenv("OBSD_RULE_TENANT")
+	if tenant == "" {
+		tenant = cfg.Auth.DefaultTenant
+	}
+
+	reg := prometheus.NewRegistry()
+	queryFn := RemoteQueryFunc(queryURL, tenant, cfg.Auth.TenantHeader, nil)
+
+	walDir := resolveRuleWALDir(cfg)
+	if err := os.MkdirAll(walDir, 0o750); err != nil {
+		return nil, fmt.Errorf("create ruler wal dir %s: %w", walDir, err)
+	}
+	rs := remote.NewStorage(log, reg, func() (int64, error) { return 0, nil }, walDir, 15*time.Second, nil, false)
+	opts := tsdbagent.DefaultOptions()
+	opts.EnableMetadataWALRecords = true
+	opts.NoLockfile = false
+	db, err := tsdbagent.Open(log, reg, rs, walDir, opts)
+	if err != nil {
+		_ = rs.Close()
+		return nil, fmt.Errorf("open ruler wal db: %w", err)
+	}
+	db.SetWriteNotified(rs)
+
+	runner, err := NewWithRegistry(cfgPath, queryFn, db, extURL, reg, log)
+	if err != nil {
+		_ = db.Close()
+		_ = rs.Close()
+		return nil, err
+	}
+	if err := rs.ApplyConfig(runner.Config()); err != nil {
+		runner.Stop()
+		_ = db.Close()
+		_ = rs.Close()
+		return nil, fmt.Errorf("apply remote_write config: %w", err)
+	}
+
+	return &Standalone{
+		cfg:    cfg,
+		log:    log,
+		reg:    reg,
+		rs:     rs,
+		db:     db,
+		runner: runner,
+	}, nil
+}
+
+func resolveRuleWALDir(cfg *config.Config) string {
+	if v := os.Getenv("OBSD_WAL_DIR"); v != "" && v != "off" {
+		return v
+	}
+	base := cfg.Storage.LocalDataPath
+	if base == "" {
+		base = "data"
+	}
+	return filepath.Join(base, "ruler-wal")
+}
+
+// Start launches rule evaluation and Alertmanager notification loops.
+func (s *Standalone) Start() error {
+	if err := s.runner.Start(); err != nil {
+		return err
+	}
+	s.ready.Store(true)
+	return nil
+}
+
+// Reload reloads the rule config and updates remote_write and Alertmanager targets.
+func (s *Standalone) Reload() error {
+	if err := s.runner.Reload(); err != nil {
+		return err
+	}
+	return s.rs.ApplyConfig(s.runner.Config())
+}
+
+// Handler returns the standalone ruler HTTP mux.
+func (s *Standalone) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /ready", s.handleReady)
+	mux.HandleFunc("GET /-/healthy", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok\n"))
+	})
+	mux.HandleFunc("POST /-/reload", s.handleReload)
+	mux.Handle("GET /metrics", promhttp.HandlerFor(s.reg, promhttp.HandlerOpts{}))
+	mux.HandleFunc("GET /api/v1/rules", func(w http.ResponseWriter, r *http.Request) {
+		writeSuccessJSON(w, s.runner.RulesSnapshot(r.URL.Query().Get("type")))
+	})
+	mux.HandleFunc("GET /api/v1/alerts", func(w http.ResponseWriter, _ *http.Request) {
+		writeSuccessJSON(w, s.runner.AlertsSnapshot())
+	})
+	mux.HandleFunc("GET /api/v1/alertmanagers", func(w http.ResponseWriter, _ *http.Request) {
+		writeSuccessJSON(w, s.runner.AlertmanagersSnapshot())
+	})
+	return mux
+}
+
+func (s *Standalone) handleReady(w http.ResponseWriter, _ *http.Request) {
+	if !s.ready.Load() {
+		http.Error(w, "not ready", http.StatusServiceUnavailable)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte("ok\n"))
+}
+
+func (s *Standalone) handleReload(w http.ResponseWriter, _ *http.Request) {
+	if err := s.Reload(); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte("reloaded\n"))
+}
+
+func writeSuccessJSON(w http.ResponseWriter, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"status": "success",
+		"data":   data,
+	})
+}
+
+// Run starts the HTTP server, rule loops, and SIGHUP reloader until ctx is cancelled.
+func (s *Standalone) Run(ctx context.Context) error {
+	if err := s.Start(); err != nil {
+		return err
+	}
+	srv := &http.Server{
+		Addr:              s.cfg.Server.HTTPListen,
+		Handler:           s.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		s.log.Info("ruler listening", "addr", s.cfg.Server.HTTPListen)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	hupCh := make(chan os.Signal, 1)
+	signal.Notify(hupCh, syscall.SIGHUP)
+	defer signal.Stop(hupCh)
+
+	var runErr error
+	for {
+		select {
+		case <-ctx.Done():
+			goto shutdown
+		case err := <-errCh:
+			if err != nil {
+				runErr = err
+			}
+			goto shutdown
+		case <-hupCh:
+			if err := s.Reload(); err != nil {
+				s.log.Error("ruler reload on SIGHUP failed", "err", err)
+			}
+		}
+	}
+
+shutdown:
+	s.ready.Store(false)
+	sctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(sctx)
+	if cerr := s.Close(); cerr != nil && runErr == nil {
+		runErr = cerr
+	}
+	return runErr
+}
+
+// Close stops rule evaluation and closes remote_write storage and WAL DB.
+func (s *Standalone) Close() error {
+	s.closeMu.Lock()
+	defer s.closeMu.Unlock()
+	if s.closed {
+		return nil
+	}
+	s.closed = true
+	s.ready.Store(false)
+	s.runner.Stop()
+	return errors.Join(s.rs.Close(), s.db.Close())
+}

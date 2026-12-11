@@ -1,9 +1,11 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/novirmor/obsd/internal/api/apiutil"
 	"github.com/novirmor/obsd/internal/ingest"
@@ -33,6 +35,38 @@ func (s *Server) readPeerBody(w http.ResponseWriter, r *http.Request) ([]byte, b
 		return nil, false
 	}
 	return raw, true
+}
+
+// claimPeerWrite claims a forwarded sub-batch before this peer writes it
+// (store.ClaimForward). It returns finish, to call with the write's outcome,
+// and false when the request is already answered: the origin took the
+// sub-batch over after a timeout (409), or the claim could not be made (503,
+// the origin then claims it and writes it itself).
+func (s *Server) claimPeerWrite(w http.ResponseWriter, r *http.Request) (finish func(written bool), ok bool) {
+	id := r.Header.Get(ingest.PeerForwardIDHeader)
+	if id == "" {
+		return func(bool) {}, true
+	}
+	won, cur, err := s.Store.ClaimForward(r.Context(), id, store.ForwardPeer)
+	switch {
+	case errors.Is(err, store.ErrNoForwardClaims):
+		return func(bool) {}, true
+	case err != nil:
+		http.Error(w, "peer forward claim: "+err.Error(), http.StatusServiceUnavailable)
+		return nil, false
+	case !won:
+		http.Error(w, "peer forward already claimed ("+cur+")", http.StatusConflict)
+		return nil, false
+	}
+	return func(written bool) {
+		// The origin may have given up on this request: its context is
+		// gone, but the outcome must still be recorded for its fallback.
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := s.Store.FinishForward(ctx, id, written); err != nil {
+			s.log.Warn("peer forward claim not updated", "id", id, "written", written, "err", err)
+		}
+	}, true
 }
 
 func writePeerIngestError(w http.ResponseWriter, err error) {
@@ -65,7 +99,12 @@ func (s *Server) servePeerMetrics(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), code)
 		return
 	}
+	finish, ok := s.claimPeerWrite(w, r)
+	if !ok {
+		return
+	}
 	res, err := s.Ingest.WriteSeriesLocal(payload.Tenant, payload.Series, payload.Meta, len(raw))
+	finish(err == nil)
 	if err != nil {
 		writePeerIngestError(w, err)
 		return
@@ -87,7 +126,13 @@ func (s *Server) servePeerBatch(w http.ResponseWriter, r *http.Request, signal s
 	if signal == store.SignalTraces {
 		tb = store.Spans
 	}
-	if err := writeFn(b, len(b.Rows[tb])); err != nil {
+	finish, ok := s.claimPeerWrite(w, r)
+	if !ok {
+		return
+	}
+	err = writeFn(b, len(b.Rows[tb]))
+	finish(err == nil)
+	if err != nil {
 		writePeerIngestError(w, err)
 		return
 	}

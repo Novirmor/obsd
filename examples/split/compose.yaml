@@ -25,11 +25,10 @@ services:
     environment:
       OBSD_REDIS_ADDR: valkey:6379
       OBSD_WAL_DIR: /data/wal
-      # For multi-ingester HA: set a per-replica OBSD_ADVERTISE_URL (e.g.
-      # http://ingester-1:9090), OBSD_WAL_BACKEND=redis (auto-enabled on
-      # postgres+Valkey), and scale ingester replicas behind a load balancer.
+      # The WAL stays local on the ingester-data volume. Multi-ingester HA
+      # (per-replica OBSD_ADVERTISE_URL, OBSD_WAL_BACKEND=redis on a durable
+      # Valkey) is in ../split-ha/.
       OBSD_ADVERTISE_URL: http://ingester:9090
-      OBSD_WAL_BACKEND: auto
     ports: ["19090:9090", "14317:4317", "14318:4318"]
     volumes:
       - ingester-data:/data
@@ -53,7 +52,7 @@ services:
     image: postgres:17-alpine
     environment: {POSTGRES_USER: ducklake, POSTGRES_PASSWORD: ducklake, POSTGRES_DB: ducklake}
     volumes: [pg-data:/var/lib/postgresql/data]
-    healthcheck: {test: ["CMD-SHELL", "pg_isready -U ducklake"], interval: 3s, retries: 20}
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ducklake"], interval: 3s, retries: 20}
 
   rustfs:
     image: rustfs/rustfs:1.0.6

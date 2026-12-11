@@ -101,6 +101,37 @@ tasks:
     cmds:
       - uv run --no-project python test/perf/profile.py {{.CLI_ARGS}}
 
+  flame:
+    desc: 'Render an interactive SVG+HTML flame graph (or diff) from a .pprof or .folded file (task perf:flame -- --in cpu.pprof --out cpu.html)'
+    cmds:
+      - uv run --no-project python test/perf/flamegraph.py {{.CLI_ARGS}}
+
+  analyze:
+    desc: 'Generate flame graphs, folded stacks, hotspot summary.md and index.html dashboard from a profile bundle (task perf:analyze DIR=bench/profiles/...)'
+    requires:
+      vars: [DIR]
+    cmds:
+      - uv run --no-project python test/perf/analyze.py bundle --dir {{.DIR}} {{.CLI_ARGS}}
+
+  diff-profile:
+    desc: 'Generate differential flame graphs and diff-summary.md between two profile bundles (task perf:diff-profile OLD=... NEW=... [OUT=bench/profiles/diff])'
+    requires:
+      vars: [OLD, NEW]
+    vars:
+      OUT: '{{default (printf "bench/profiles/diff-%s" (now | date "20060102-150405")) .OUT}}'
+    cmds:
+      - uv run --no-project python test/perf/analyze.py diff --old {{.OLD}} --new {{.NEW}} --out {{.OUT}} {{.CLI_ARGS}}
+
+  bench-flame:
+    desc: 'Run a Go benchmark with CPU/mem/mutex/block profiles and render flame graphs + dashboard (task perf:bench-flame PKG=./internal/store BENCH=BenchmarkAppend)'
+    vars:
+      PKG: '{{default "./internal/store" .PKG}}'
+      BENCH: '{{default "." .BENCH}}'
+      TIME: '{{default "2s" .TIME}}'
+      OUT: '{{default (printf "bench/profiles/bench-%s" (now | date "20060102-150405")) .OUT}}'
+    cmds:
+      - uv run --no-project python test/perf/analyze.py bench-flame --pkg {{.PKG}} --bench {{.BENCH}} --benchtime {{.TIME}} --out {{.OUT}} {{.CLI_ARGS}}
+
   profile-up:
     desc: Standalone bench stack with pprof published on 127.0.0.1:6060 (loopback only)
     cmds:
