@@ -33,15 +33,16 @@ Jaeger:
 
 ```mermaid
 flowchart LR
-  subgraph Sources["Write protocols"]
-    RW["Prom remote_write"]
-    OTLP["OTLP gRPC / HTTP"]
+  subgraph Sources["Write & scrape protocols"]
+    RW["Prometheus remote_write 1.0 & 2.0"]
+    SCRAPE["Built-in scraper & agent (-roles scrape/agent)"]
+    OTLP["OTLP gRPC :4317 / HTTP :4318"]
     LOKI["Loki push"]
   end
 
-  subgraph Ingest["Ingest"]
+  subgraph Ingest["Ingest (1..K HA ingesters)"]
     NORM["Normalize & tenant limits"]
-    WAL["WAL (durable acks)"]
+    WAL["WAL (local / shared Valkey S2)"]
     HOT["Hot buffer (in-memory DuckDB)"]
   end
 
@@ -51,14 +52,15 @@ flowchart LR
     COMP["Compactor (merge + retention)"]
   end
 
-  subgraph Read["Query engine (lake ∪ hot)"]
+  subgraph Read["Query engine & ruler (lake ∪ hot)"]
     DB["DuckDB (pinned snapshot)"]
     PROM["Prometheus API (/api/v1/*)"]
     LOG["Loki API (/loki/api/v1/*)"]
     JAE["Jaeger API (/jaeger/api/*)"]
+    RULE["Ruler (-roles rule → RW 2.0 / Alertmanager)"]
   end
 
-  RW & OTLP & LOKI --> NORM
+  RW & SCRAPE & OTLP & LOKI --> NORM
   NORM --> WAL
   NORM --> HOT
   HOT -- "1-tx flush" --> LAKE
@@ -69,6 +71,7 @@ flowchart LR
   PARQ --> DB
   HOT -- "unflushed gens" --> DB
   DB --> PROM & LOG & JAE
+  DB -.-> RULE
 ```
 
 1. **Ingest** normalizes each request and applies the per-tenant limits.
@@ -93,32 +96,34 @@ PromQL and LogQL are compiled to DuckDB SQL; see
 
 | Shape | Processes & scaling | Shared state | Freshness |
 |---|---|---|---|
-| **Standalone** | one `obsd` with all roles (`ingest`, `query`, `compact`); vertical scaling only | none: local DuckDB/SQLite catalog and WAL; Parquet on local disk or S3 | Unflushed data is visible to queries immediately. |
-| **Split** | one `ingester` (`ingest,compact`, single writer) and `1..N` stateless `querier` replicas (`query`, scales horizontally) | Postgres catalog, S3-compatible bucket, Valkey (Redis-compatible) | Unflushed data is visible when the querier has `OBSD_INGESTER_URLS`; otherwise after a flush. |
-| **Split, three roles** | `ingest` (single writer), `query` (`1..N` replicas) and `compact` in separate processes | as above | as above |
+| **Standalone / All-in-one** | one `obsd` (`ingest,query,compact`, plus optional `scrape,rule`); vertical scaling only | none: local DuckDB/SQLite catalog and WAL; Parquet on local disk or S3 | Unflushed data is visible to queries immediately. |
+| **Split** | one `ingester` (`ingest,compact`) and `1..N` stateless `querier` replicas (`query`, scales horizontally) | Postgres catalog, S3-compatible bucket, Valkey (Redis-compatible) | Unflushed data is visible when the querier has `OBSD_INGESTER_URLS`; otherwise after a flush. |
+| **Split HA** | `1..K` `ingest,compact` replicas (Valkey leases, shared S2 WAL, peer forwarding) and `1..N` `querier` replicas | Postgres catalog, S3-compatible bucket, Valkey (`OBSD_WAL_BACKEND=redis`) | Unflushed data is visible immediately via parallel Arrow IPC hot reads and querier wait-and-retry. |
+| **Agent / Ruler** | standalone `-roles agent` or `-roles rule` (zero DuckDB/Parquet footprint) shipping via Remote Write 2.0 | local `tsdb/agent` WAL (`OBSD_WAL_DIR`) | Remote Write 2.0 into any standalone or split `obsd`. |
 
 ```mermaid
 flowchart TB
   subgraph Standalone["Standalone (single process)"]
-    S_OBS["obsd (ingest + query + compact)"]
+    S_OBS["obsd (ingest + query + compact + optional scrape, rule)"]
     S_DISK["Local disk: DuckDB / SQLite catalog + WAL"]
     S_PARQ["Parquet files (local disk or S3)"]
     S_OBS <--> S_DISK
     S_OBS <--> S_PARQ
   end
 
-  subgraph Split["Split (single writer · scaled reads)"]
-    ING["Ingester (1 single writer: ingest, compact)"]
-    QRY["Querier (1..N stateless replicas: query)"]
-    WAL["WAL volume (persistent disk)"]
+  subgraph Split["Split / Split HA (1..K ingesters · 1..N queriers)"]
+    ING["Ingesters (1..K replicas: ingest, compact)"]
+    QRY["Queriers (1..N stateless replicas: query)"]
+    WAL["WAL (local disk / shared Valkey S2)"]
     PG["Postgres (DuckLake catalog)"]
     S3["S3 / RustFS (Parquet files)"]
-    VK["Valkey (results cache + late marks)"]
+    VK["Valkey (cache, late marks, HA leases & WAL)"]
 
+    ING -- "peer forward" --> ING
     ING --> WAL
     ING -- "commit" --> PG
     ING -- "flush" --> S3
-    ING -. "late marks" .-> VK
+    ING -. "late marks & HA WAL" .-> VK
     PG -- "snapshot" --> QRY
     S3 -- "read" --> QRY
     QRY <--> VK
@@ -151,7 +156,7 @@ sequenceDiagram
   Qry-->>Client: Merged result (no gaps, no duplicates)
 ```
 
-Both shapes have runnable examples in [`examples/`](../examples/).
+Runnable examples for `standalone`, `all-in-one`, `split`, `split-ha`, `agent`, and `ruler` live in [`examples/`](../examples/README.md).
 
 ### Multi-ingester HA in split mode
 

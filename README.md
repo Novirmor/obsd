@@ -111,6 +111,7 @@ backups, and validate on your own workload before relying on it.
   - **Sustained ingest:** the native stack still ingests a large corpus
     faster (`490k / 191k / 147k` vs obsd standalone `301k / 130k / 56k`, split
     `320k / 136k / 58k`).
+- **0.2.0 performance & follow-ups:** see [docs/perf-0.2.0.md](docs/perf-0.2.0.md) for workstation microbenchmarks, 6-pass A/B results (`2000` logs `+11.1%`, `2000` metrics `+4.2%`, `query-2000` working set `-18.0%`), isolated trace-ingest trials, and [CHANGELOG.md](CHANGELOG.md) for the Arrow dictionary batching follow-up.
 - **Details:**
   - [which setup to choose](docs/architecture.md#recommended-setups)
 
@@ -223,12 +224,12 @@ The measurements behind this table, durability notes and sizing are in
   - LogQL `labels`/`series` scan the label columns of the time range; there
     is no separate index.
   - Log pages use `LIMIT/OFFSET` on a pinned snapshot.
-- **Known performance notes in `v0.1.0`.**
+- **Known performance notes (`v0.1.0` VPS & `v0.2.0` workstation):**
   - Mixed dashboards during max-rate ingest have higher p95 latency than the
     native stack (`244 ms` standalone and `367 ms` split vs `101 ms` native in
-    the 3-pass L5 run).
-  - Under the benchmark `GOMEMLIMIT=96MiB`, standalone peaks at `335 MiB`
-    and split at `692 MiB` (across ingester + querier).
+    the 3-pass `v0.1.0` VPS L5 run; `151 ms` / `210 ms` vs `34 ms` in the `v0.2.0` workstation run).
+  - Under the benchmark `GOMEMLIMIT=96MiB` (`v0.1.0` VPS), standalone peaks at `335 MiB`
+    and split at `692 MiB` (across ingester + querier). See [docs/perf-0.2.0.md](docs/perf-0.2.0.md) for `v0.2.0` details.
 
 ## Repository layout
 

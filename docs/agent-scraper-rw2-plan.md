@@ -1,6 +1,6 @@
 # Prometheus Scraper, Remote Write 2.0 and Agent Mode Plan
 
-**Status:** Implemented (2026-12-08), branch `feat/agent-scraper-rw2`.
+**Status:** Shipped in `v0.2.0` (2026-12-10).
 
 ## 1. Goal
 
@@ -21,7 +21,7 @@ Add native Prometheus-compatible exporter scraping, full Prometheus Service Disc
 
 ### Phase 2 — Prometheus scraper engine & `scrape` role
 
-- `internal/scrape/`: config loader (`-scrape-config` / `OBSD_SCRAPE_CONFIG`), full `discovery.Manager` (static, file, DNS, Docker, Kubernetes), `scrape.Manager`, `storage.Appendable` adapter into `ingest.Service`, `GET /api/v1/targets`, `POST /-/reload` and `SIGHUP` reload.
+- `internal/scraper/`: config loader (`-scrape-config` / `OBSD_SCRAPE_CONFIG`), full `discovery.Manager` (static, file, DNS, Docker, Kubernetes), `scrape.Manager`, `storage.Appendable` adapter into `ingest.Service`, `GET /api/v1/targets`, `POST /-/reload` and `SIGHUP` reload.
 
 ### Phase 3 — Lightweight `-roles agent` mode
 

@@ -1,6 +1,6 @@
 # Prometheus Alerting & Recording Ruler Plan
 
-**Status:** Implemented (2026-12-08), branch `feat/ruler`.
+**Status:** Shipped in `v0.2.0` (2026-12-10).
 
 ## 1. Goal
 
