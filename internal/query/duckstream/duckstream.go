@@ -27,7 +27,7 @@ import (
 
 // pinned is the duckdb-go version whose Conn starts with the C connection
 // handle (mapping.Connection). Bump it only after checking the struct.
-const pinned = "v2.20000.0"
+const pinned = "v2.20001.0"
 
 var available = sync.OnceValue(func() bool {
 	info, ok := debug.ReadBuildInfo()
