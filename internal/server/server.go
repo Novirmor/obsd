@@ -43,7 +43,7 @@ import (
 // Version is the release this source tree is. Builds override it with
 // -ldflags "-X .../internal/server.Version=..." (task build: git describe);
 // TestVersionMatchesChangelog keeps it equal to the newest CHANGELOG entry.
-var Version = "0.2.0"
+var Version = "0.2.1"
 
 type Server struct {
 	cfg     *config.Config

@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-22
+
+A security and dependency release. The lake schema, the WAL format and the configuration do not change.
+
+### Security
+- **Go 1.27.5:** fixes six standard-library vulnerabilities that `govulncheck` finds reachable from obsd when built with Go 1.27.4 (`encoding/json`, `net/http` and `mime/multipart` among others).
+- **`golang.org/x/net` v0.64.0:** fixes GO-2026-7051 (excessive CPU in IDNA processing), reachable through the ruler's remote storage configuration.
+
 ### Changed
 - **Dependencies:** DuckDB 2.0.1 (`duckdb-go` v2.20001.0), Prometheus v0.317.0, Arrow Go v18.9.0, gRPC v1.86.0, `go-redis` v9.24.1, OpenTelemetry `pdata` v1.72.0 and others. Deployments that load DuckDB extensions from a directory need the 2.0.1 builds; the Docker image ships them.
 

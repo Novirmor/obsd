@@ -1,10 +1,12 @@
 # Roadmap
 
-obsd is **0.x experimental software** (`v0.2.0`, 2026-12-10). The documented
+obsd is **0.x experimental software** (`v0.2.1`, 2026-12-22). The documented
 contracts (lake schema, WAL layout, HTTP API surface) may still change between
 minor versions, and there is no support commitment.
 
-## Current release (`v0.2.0`)
+## Current release (`v0.2.x`)
+
+`v0.2.1` is a security and dependency update of `v0.2.0`, which brought:
 
 - **Multi-ingester HA in split mode:** horizontal write scaling (`1..K`
   `ingest,compact` nodes) with Valkey cluster leases, S2-compressed shared WAL
