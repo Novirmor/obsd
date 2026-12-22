@@ -75,7 +75,9 @@ func New(cfg *config.Config, log *slog.Logger) (*Agent, error) {
 
 	reg := prometheus.NewRegistry()
 	readySM := &readyScrapeManager{}
-	rs := remote.NewStorage(log, reg, func() (int64, error) { return 0, nil }, walDir, 15*time.Second, readySM, false)
+	// The last three flags are type-and-unit labels, metadata WAL records (on in
+	// opts below) and start-timestamp storage.
+	rs := remote.NewStorage(log, reg, func() (int64, error) { return 0, nil }, walDir, 15*time.Second, readySM, false, true, false)
 
 	opts := tsdbagent.DefaultOptions()
 	opts.EnableMetadataWALRecords = true

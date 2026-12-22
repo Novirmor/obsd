@@ -129,7 +129,9 @@ func TestExpToNativeMatchesPrometheus(t *testing.T) {
 			}
 			continue
 		}
-		if h.Stale || h.Schema != wf.Schema || h.ZeroThreshold != wf.ZeroThreshold || h.ZeroCount != wf.ZeroCount ||
+		// The zero threshold follows the Prometheus 3.7 fixtures, not the linked
+		// library (see otlpZeroThreshold).
+		if h.Stale || h.Schema != wf.Schema || h.ZeroThreshold != otlpZeroThreshold || h.ZeroCount != wf.ZeroCount ||
 			h.Count != wf.Count || h.Sum != wf.Sum || h.CounterResetHint != uint8(wf.CounterResetHint) ||
 			!slices.Equal(h.PosSpans, spansOf(wf.PositiveSpans)) || !slices.Equal(h.PosBuckets, wf.PositiveBuckets) ||
 			!slices.Equal(h.NegSpans, spansOf(wf.NegativeSpans)) || !slices.Equal(h.NegBuckets, wf.NegativeBuckets) {

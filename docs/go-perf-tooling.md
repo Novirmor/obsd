@@ -300,10 +300,11 @@ never ship a flag that only wins in a microbenchmark.
 
 ## cgo and DuckDB
 
-The module pins `github.com/duckdb/duckdb-go/v2 v2.20000.0`, which bundles
-**DuckDB v2.0.0** (`duckdb-go` encodes the engine version in the second semver
-component since DuckDB 1.5); DuckDB's current stable is **2.0.1 LTS**
-(2026-11-20), so a driver bump would be `v2.20001.x` when published.
+The module pins `github.com/duckdb/duckdb-go/v2 v2.20001.0`, which bundles
+**DuckDB v2.0.1** (`duckdb-go` encodes the engine version in the second semver
+component since DuckDB 1.5). A driver bump also needs the `pinned` version in
+`internal/query/duckstream` checked and moved, or streaming scans fall back to
+the slower path.
 
 cgo itself is cheap per call (~43–135 ns for an empty call on this host,
 measured with Go 1.27.4). The ~6 µs per log row is DuckDB C++ work attributed

@@ -85,7 +85,9 @@ func NewStandalone(cfg *config.Config, log *slog.Logger) (*Standalone, error) {
 	if err := os.MkdirAll(walDir, 0o750); err != nil {
 		return nil, fmt.Errorf("create ruler wal dir %s: %w", walDir, err)
 	}
-	rs := remote.NewStorage(log, reg, func() (int64, error) { return 0, nil }, walDir, 15*time.Second, nil, false)
+	// The last three flags are type-and-unit labels, metadata WAL records (on in
+	// opts below) and start-timestamp storage.
+	rs := remote.NewStorage(log, reg, func() (int64, error) { return 0, nil }, walDir, 15*time.Second, nil, false, true, false)
 	opts := tsdbagent.DefaultOptions()
 	opts.EnableMetadataWALRecords = true
 	opts.NoLockfile = false

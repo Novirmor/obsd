@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **Dependencies:** DuckDB 2.0.1 (`duckdb-go` v2.20001.0), Prometheus v0.317.0, Arrow Go v18.9.0, gRPC v1.86.0, `go-redis` v9.24.1, OpenTelemetry `pdata` v1.72.0 and others. Deployments that load DuckDB extensions from a directory need the 2.0.1 builds; the Docker image ships them.
+
 ### Performance
 - **Dictionary entries of logs and spans:** new attribute and label sets are queued and written to the hot dictionaries as one Arrow insert once 256 or more wait (at most 4,096 stay queued between appends), instead of one appender row each, where every string was a separate cgo call. A full 65,536-row cycle with a new attribute set per row: `-38%` B/op, `-98%` allocs/op, time not significantly different (`BenchmarkDictUniqueVisible`, n=10). Small batches keep the appender, so appends made visible after every request do not change (`OBSD_APPEND_LAG=0`: no significant difference). The spans-unique write shape on a workstation (10 alternating trials, direction only): median 169k vs 165k spans/s, GC CPU unchanged.
 

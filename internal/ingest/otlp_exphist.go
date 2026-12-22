@@ -14,8 +14,9 @@ import (
 // v0.316.0, Apache-2.0), so that a native exponential histogram reads the
 // same in obsd as in Prometheus.
 
-// otlpZeroThreshold is what Prometheus uses: OTLP's zero_threshold is not
-// read yet upstream either.
+// otlpZeroThreshold is what Prometheus 3.7, the conformance reference, stores
+// (test/upstream/testdata). Prometheus v0.317.0 reads OTLP's zero_threshold
+// instead; follow it when the reference and its fixtures move.
 const otlpZeroThreshold = 1e-128
 
 // ExpToNative converts a cumulative OTLP exponential histogram data point
