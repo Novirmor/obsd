@@ -93,7 +93,7 @@ func (a *ingestAppender) Append(_ storage.SeriesRef, ls labels.Labels, _, t int6
 	}
 
 	if opts.Metadata.Type != "" || opts.Metadata.Help != "" || opts.Metadata.Unit != "" {
-		// Prometheus v0.316.0's addReportSample leaves its internal trailing 0xff
+		// Prometheus v0.317.0's addReportSample leaves its internal trailing 0xff
 		// cache sentinel byte on MetricFamilyName; strip it so UTF-8 validation
 		// passes and metadata matches __name__.
 		mName := strings.Clone(strings.TrimSuffix(opts.MetricFamilyName, "\xff"))
