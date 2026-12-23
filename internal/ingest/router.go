@@ -244,12 +244,16 @@ func (r *Router) RouteMetrics(ctx context.Context, tenant string, series []Serie
 	}
 	byPeer := map[store.Peer][]Series{}
 	for i := range series {
-		ls := series[i].Labels.Normalize()
-		key := shardKeyUint64(tenant, ls.Hash())
+		id, name, ls := series[i].identity()
+		if name == "" {
+			id = ls.Hash()
+		}
+		key := shardKeyUint64(tenant, id)
 		owner := ring.owner(key)
 		if owner.NodeID == "" || owner.NodeID == selfID {
 			local = append(local, series[i])
 		} else {
+			series[i].expand() // the peer needs the labels
 			byPeer[owner] = append(byPeer[owner], series[i])
 		}
 	}

@@ -47,18 +47,30 @@ func BenchmarkDecodeRemoteWrite(b *testing.B) {
 		b.Fatal(err)
 	}
 	comp := snappy.Encode(nil, raw)
-	b.SetBytes(int64(len(comp)))
-	b.ReportAllocs()
-	b.ResetTimer()
-
-	for i := 0; i < b.N; i++ {
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/write", bytes.NewReader(comp))
-		req.Header.Set("Content-Encoding", "snappy")
-		series, _, _, _, err := ingest.DecodeRemoteWrite(req, 32<<20)
-		if err != nil || len(series) != numSeries {
-			b.Fatalf("unexpected decode: len=%d err=%v", len(series), err)
+	run := func(b *testing.B, decode func(*http.Request) ([]ingest.Series, []ingest.Metadata, int, int, error)) {
+		b.SetBytes(int64(len(comp)))
+		b.ReportAllocs()
+		for b.Loop() {
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/write", bytes.NewReader(comp))
+			req.Header.Set("Content-Encoding", "snappy")
+			series, _, _, _, err := decode(req)
+			if err != nil || len(series) != numSeries {
+				b.Fatalf("unexpected decode: len=%d err=%v", len(series), err)
+			}
 		}
 	}
+	b.Run("full", func(b *testing.B) {
+		run(b, func(r *http.Request) ([]ingest.Series, []ingest.Metadata, int, int, error) {
+			return ingest.DecodeRemoteWrite(r, 32<<20)
+		})
+	})
+	b.Run("known", func(b *testing.B) {
+		cfg, err := config.LoadPreset("small")
+		if err != nil {
+			b.Fatal(err)
+		}
+		run(b, ingest.NewService(cfg, nil, nil).DecodeRemoteWrite)
+	})
 }
 
 func BenchmarkDecodeRemoteWriteV2(b *testing.B) {

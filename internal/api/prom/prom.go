@@ -411,7 +411,7 @@ func (a *API) remoteWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v2 := ingest.IsRemoteWriteV2(r)
-	series, meta, size, rejected, err := ingest.DecodeRemoteWrite(r, a.Ingest.MaxBody)
+	series, meta, size, rejected, err := a.Ingest.DecodeRemoteWrite(r)
 	if rejected > 0 {
 		// Same counter as samples rejected later in the write path.
 		a.Ingest.Stats.Rejected.Add(int64(rejected))
