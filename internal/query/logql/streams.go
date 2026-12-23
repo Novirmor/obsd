@@ -73,8 +73,8 @@ func (c *streamCache) add(tenant string, fetched map[uint64]model.Labels) {
 // [start, end].
 func (e *Engine) streams(ctx context.Context, sn *store.Snapshot, tenant string, start, end time.Time) ([]model.Labels, error) {
 	where := sqlb.Fmt("tenant_id = %s AND ts >= %s AND ts <= %s", q(tenant), tsNs(start.UnixNano()), tsNs(end.UnixNano()))
-	rel := sn.From(store.Logs)
-	ids, err := e.streamIDs(ctx, sqlb.Fmt("SELECT DISTINCT stream_id FROM %s WHERE %s", rel, where))
+	ids, err := e.streamIDs(ctx, sqlb.Fmt("SELECT DISTINCT stream_id FROM %s WHERE %s",
+		sn.From(store.Logs, "tenant_id", "ts", "stream_id"), where))
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +89,8 @@ func (e *Engine) streams(ctx context.Context, sn *store.Snapshot, tenant string,
 			where = sqlb.Fmt("%s AND stream_id IN (%s)", where, sqlb.Join(in, ", "))
 		}
 		fetched, err := e.fetchStreamLabels(ctx, sqlb.Fmt(
-			"SELECT stream_id, map_keys(l), map_values(l) FROM (SELECT stream_id, any_value(labels) AS l FROM %s WHERE %s GROUP BY stream_id)", rel, where))
+			"SELECT stream_id, map_keys(l), map_values(l) FROM (SELECT stream_id, any_value(labels) AS l FROM %s WHERE %s GROUP BY stream_id)",
+			sn.From(store.Logs, "tenant_id", "ts", "stream_id", "labels"), where))
 		if err != nil {
 			return nil, err
 		}

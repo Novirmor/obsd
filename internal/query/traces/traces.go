@@ -125,27 +125,27 @@ type FindParams struct {
 }
 
 // Jaeger searches span tags, process tags and log fields (OTLP event attributes).
-func tagCond(k, v string) sqlb.SQL {
+func tagCond(k, v string) (cond sqlb.SQL, cols []string) {
 	switch k {
 	case "error":
 		if v == "true" {
-			return sqlb.Fmt("status_code = 'error'")
+			return sqlb.Fmt("status_code = 'error'"), []string{"status_code"}
 		}
-		return sqlb.Fmt("status_code <> 'error'")
+		return sqlb.Fmt("status_code <> 'error'"), []string{"status_code"}
 	case "span.kind":
-		return sqlb.Fmt("kind = %s", q(v))
+		return sqlb.Fmt("kind = %s", q(v)), []string{"kind"}
 	case "otel.status_code":
-		return sqlb.Fmt("upper(status_code) = %s", q(strings.ToUpper(v)))
+		return sqlb.Fmt("upper(status_code) = %s", q(strings.ToUpper(v))), []string{"status_code"}
 	case "otel.status_description":
-		return sqlb.Fmt("status_message = %s", q(v))
+		return sqlb.Fmt("status_message = %s", q(v)), []string{"status_message"}
 	case "otel.scope.name", "otel.library.name":
-		return sqlb.Fmt("scope_name = %s", q(v))
+		return sqlb.Fmt("scope_name = %s", q(v)), []string{"scope_name"}
 	case "service.name":
-		return sqlb.Fmt("service_name = %s", q(v))
+		return sqlb.Fmt("service_name = %s", q(v)), []string{"service_name"}
 	}
 	kq, vq := q(k), q(v)
 	return sqlb.Fmt(`(attrs[%s] = %s OR resource_attrs[%s] = %s
-		OR json_contains(nullif(events, ''), json_object('attributes', json_object(%s, %s))))`, kq, vq, kq, vq, kq, vq)
+		OR json_contains(nullif(events, ''), json_object('attributes', json_object(%s, %s))))`, kq, vq, kq, vq, kq, vq), []string{"attrs", "resource_attrs", "events"}
 }
 
 var spanCols = sqlb.Fmt(`trace_id, span_id, coalesce(parent_span_id, ''), coalesce(trace_state, ''), service_name, name, kind,
@@ -206,6 +206,7 @@ func (e *Engine) Find(ctx context.Context, tenant string, p FindParams) ([]Trace
 	var out []Trace
 	err := e.run(ctx, func(ctx context.Context, sn *store.Snapshot) error {
 		conds := []sqlb.SQL{sqlb.Fmt("tenant_id = %s", q(tenant)), sqlb.Fmt("start_ts BETWEEN %s AND %s", ts(p.Start), ts(p.End))}
+		cols := []string{"tenant_id", "trace_id", "start_ts", "service_name", "name", "duration_ns"} // read by the first scan
 		if p.Service != "" {
 			conds = append(conds, sqlb.Fmt("service_name = %s", q(p.Service)))
 		}
@@ -224,17 +225,20 @@ func (e *Engine) Find(ctx context.Context, tenant string, p FindParams) ([]Trace
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
-			conds = append(conds, tagCond(k, p.Tags[k]))
+			cond, read := tagCond(k, p.Tags[k])
+			conds, cols = append(conds, cond), append(cols, read...)
 		}
 		limit := p.Limit
 		if limit <= 0 {
 			limit = 20
 		}
 		// Both uses below keep start_ts >= p.Start.
-		from := sn.FromSince(ctx, store.Spans, p.Start.UnixNano(), store.RemoteFilter{Tenant: tenant})
+		since, filter := p.Start.UnixNano(), store.RemoteFilter{Tenant: tenant}
+		match := sn.FromSince(ctx, store.Spans, since, filter, cols...)
+		from := sn.FromSince(ctx, store.Spans, since, filter)
 		query := sqlb.Fmt(`WITH ids AS (SELECT trace_id, max(start_ts) AS last FROM %s WHERE %s GROUP BY trace_id ORDER BY last DESC LIMIT %s)
 			SELECT %s FROM %s WHERE tenant_id = %s AND trace_id IN (SELECT trace_id FROM ids) AND start_ts BETWEEN %s AND %s`,
-			from, sqlb.Join(conds, " AND "), sqlb.Int(limit), spanCols, from, q(tenant),
+			match, sqlb.Join(conds, " AND "), sqlb.Int(limit), spanCols, from, q(tenant),
 			ts(p.Start.Add(-time.Hour)), ts(p.End.Add(time.Hour)))
 		var err error
 		out, err = e.loadSpans(ctx, query)

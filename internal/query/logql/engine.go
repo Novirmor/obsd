@@ -179,6 +179,10 @@ func ValidateSelector(ms []*labels.Matcher) error {
 	return fmt.Errorf("queries require at least one regexp or equality matcher that does not have an empty-compatible value. For instance, app=~\".*\" does not meet this requirement, but app=~\".+\" will")
 }
 
+// logCols are the lake columns a LogQL query may read: those of where,
+// and what a line or its labels are built from.
+var logCols = []string{"tenant_id", "ts", "stream_id", "labels", "attrs", "body"}
+
 func (ev *evaluator) where(le *LogExpr, pushed []*LineFilter, fromNs, toNs int64, endInclusive bool) sqlb.SQL {
 	op := sqlb.Fmt("<")
 	if endInclusive {

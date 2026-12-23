@@ -42,7 +42,7 @@ func (ev *evaluator) rangeAggStreams(ra *RangeAgg, g grid, gr *Grouping, pushed 
 			map_keys(any_value(l.labels)), map_values(any_value(l.labels)), map_keys(any_value(l.attrs)), map_values(any_value(l.attrs))
 		FROM steps s JOIN l ON l.st > (s.t - %s) * 1000000 AND l.st <= (s.t - %s) * 1000000
 		GROUP BY stream_id, s.t`,
-		sqlb.Int(g.start), sqlb.Int(g.end+1), sqlb.Int(g.step), cols, ev.sn.FromSince(ev.ctx, store.Logs, fromNs, ev.remoteFilter(ra.Log)),
+		sqlb.Int(g.start), sqlb.Int(g.end+1), sqlb.Int(g.step), cols, ev.sn.FromSince(ev.ctx, store.Logs, fromNs, ev.remoteFilter(ra.Log), logCols...),
 		ev.where(ra.Log, pushed, fromNs, toNs, true), agg, sqlb.Int(ra.Offset.Milliseconds()+rng(ra)), sqlb.Int(ra.Offset.Milliseconds()))
 	rows, err := ev.e.st.Query(ev.ctx, counts)
 	if err != nil {
@@ -114,7 +114,7 @@ func (ev *evaluator) totalCount(ra *RangeAgg, g grid) (*vec, error) {
 		l AS (SELECT epoch_ns(ts) AS st FROM %s WHERE %s)
 		SELECT s.t, count(*) FROM steps s JOIN l
 		ON l.st > (s.t - %s) * 1000000 AND l.st <= (s.t - %s) * 1000000 GROUP BY s.t`,
-		sqlb.Int(g.start), sqlb.Int(g.end+1), sqlb.Int(g.step), ev.sn.FromSince(ev.ctx, store.Logs, from, ev.remoteFilter(ra.Log)),
+		sqlb.Int(g.start), sqlb.Int(g.end+1), sqlb.Int(g.step), ev.sn.FromSince(ev.ctx, store.Logs, from, ev.remoteFilter(ra.Log), "tenant_id", "ts", "labels", "body"),
 		ev.where(ra.Log, pushed, from, to, true), sqlb.Int(off+window), sqlb.Int(off))
 	rows, err := ev.e.st.Query(ev.ctx, query)
 	if err != nil {
@@ -207,7 +207,7 @@ func (ev *evaluator) rangeAggFast(ra *RangeAgg, g grid, pg *pushGrouping, pushed
 			l AS (SELECT epoch_ns(ts) AS st, %s AS g, strlen(body) AS bytes FROM %s WHERE %s)
 			SELECT map_keys(l.g), map_values(l.g), s.t, %s FROM steps s JOIN l ON l.st > (s.t - %s) * 1000000 AND l.st <= (s.t - %s) * 1000000
 			GROUP BY l.g, s.t`,
-		sqlb.Int(g.start), sqlb.Int(g.end+1), sqlb.Int(g.step), groupExpr(gr, sqlb.Fmt("map_concat(labels, attrs)")), ev.sn.FromSince(ev.ctx, store.Logs, fromNs, ev.remoteFilter(ra.Log)),
+		sqlb.Int(g.start), sqlb.Int(g.end+1), sqlb.Int(g.step), groupExpr(gr, sqlb.Fmt("map_concat(labels, attrs)")), ev.sn.FromSince(ev.ctx, store.Logs, fromNs, ev.remoteFilter(ra.Log), logCols...),
 		ev.where(ra.Log, pushed, fromNs, toNs, true), agg, sqlb.Int(off+rng), sqlb.Int(off))
 	rows, err := ev.e.st.Query(ev.ctx, query)
 	if err != nil {

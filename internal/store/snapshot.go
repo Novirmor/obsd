@@ -145,9 +145,11 @@ func (sn *Snapshot) sampleValuesByID(ctx context.Context, lakePredicate sqlb.SQL
 	return sqlb.Concat(parts...)
 }
 
-// From returns a parenthesized relation over lake + hot data for t.
-func (sn *Snapshot) From(t *Table) sqlb.SQL {
-	return sn.lakeAndHot(t, sn.hotParts(context.Background(), t, math.MinInt64, RemoteFilter{}))
+// From returns a parenthesized relation over lake + hot data for t. Naming
+// the columns the caller reads leaves the others, and the dictionary joins
+// behind them, out of the statement: DuckDB plans it faster.
+func (sn *Snapshot) From(t *Table, cols ...string) sqlb.SQL {
+	return sn.lakeAndHot(t, cols, sn.hotParts(context.Background(), t, math.MinInt64, RemoteFilter{}, cols))
 }
 
 // FromWithFilter is From with the remote hot parts narrowed by f and a lower
@@ -155,16 +157,16 @@ func (sn *Snapshot) From(t *Table) sqlb.SQL {
 // predicates. It lets a querier fetch only the ingesters' rows it needs
 // without reading the lake per request.
 func (sn *Snapshot) FromWithFilter(ctx context.Context, t *Table, fromNs int64, f RemoteFilter) sqlb.SQL {
-	return sn.lakeAndHot(t, sn.hotParts(ctx, t, fromNs, f))
+	return sn.lakeAndHot(t, nil, sn.hotParts(ctx, t, fromNs, f, nil))
 }
 
 // lakeAndHot is (lake scan of t at the pinned version UNION ALL each hot part).
-func (sn *Snapshot) lakeAndHot(t *Table, hot []sqlb.SQL) sqlb.SQL {
+func (sn *Snapshot) lakeAndHot(t *Table, cols []string, hot []sqlb.SQL) sqlb.SQL {
 	sn.remoteMu.Lock()
 	ver := sn.Version
 	sn.remoteMu.Unlock()
 	parts := make([]sqlb.SQL, 0, len(hot)+2)
-	parts = append(parts, sqlb.Fmt("(SELECT %s FROM lake.%s AT (VERSION => %s)", t.lakeProjection(), t.ident(), sqlb.Int(ver)))
+	parts = append(parts, sqlb.Fmt("(SELECT %s FROM lake.%s AT (VERSION => %s)", t.only(cols).lakeProjection(), t.ident(), sqlb.Int(ver)))
 	for _, p := range hot {
 		parts = append(parts, sqlb.Fmt(" UNION ALL %s", p))
 	}
@@ -180,15 +182,19 @@ func (sn *Snapshot) Store() *Store { return sn.s }
 // (in a querier) the ingesters' rows with time >= fromNs. A failed remote
 // fetch becomes a part that fails the query when it runs: rows must never
 // silently go missing.
-func (sn *Snapshot) hotParts(ctx context.Context, t *Table, fromNs int64, f RemoteFilter) []sqlb.SQL {
-	out := sn.remoteParts(ctx, t, fromNs, sqlb.Fmt("*"), f)
+func (sn *Snapshot) hotParts(ctx context.Context, t *Table, fromNs int64, f RemoteFilter, cols []string) []sqlb.SQL {
+	read, remoteCols := t.only(cols), sqlb.Fmt("*")
+	if len(cols) > 0 {
+		remoteCols = read.lakeProjection()
+	}
+	out := sn.remoteParts(ctx, t, fromNs, remoteCols, f)
 	for _, g := range sn.gens {
 		if name, ok := g.names[t]; ok {
 			if len(t.Derive) > 0 {
 				out = append(out, sqlb.Fmt("SELECT %s FROM memory.main.%s h LEFT JOIN (%s) s ON s.series_id = h.series_id",
-					t.hotDerivedSelect(), sqlb.Ident(name), sn.seriesLookup()))
+					read.hotDerivedSelect(), sqlb.Ident(name), sn.seriesLookup()))
 			} else {
-				out = append(out, sqlb.Fmt("SELECT %s FROM %s", t.hotProjection(), t.hotSource(name)))
+				out = append(out, sqlb.Fmt("SELECT %s FROM %s", read.hotProjection(), read.hotSource(name)))
 			}
 		}
 	}
