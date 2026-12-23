@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	backupDB       = "obsd_backup" // attached name of a backup's catalog
+	backupDB       = "backup_catalog" // attached name of a backup's catalog
 	backupDataDir  = "data"
 	backupTimeForm = "20060102T150405.000Z"
 )
