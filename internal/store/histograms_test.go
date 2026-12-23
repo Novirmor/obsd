@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"encoding/binary"
+	"fmt"
 	"hash/crc32"
 	"math"
 	"os"
@@ -171,9 +172,15 @@ func TestMetricsMixedTypeSeriesAcrossHotAndLake(t *testing.T) {
 	}
 }
 
-// A segment written by a version-1 process (before the float-list and span
-// tags) must replay unchanged.
-func TestWALReplaysVersion1Segment(t *testing.T) {
+// A segment written by an older process must replay unchanged: version 1
+// (before the float-list and span tags) and version 2 (uncompressed).
+func TestWALReplaysOlderSegments(t *testing.T) {
+	for _, version := range []byte{1, 2} {
+		t.Run(fmt.Sprintf("version %d", version), func(t *testing.T) { replayOlderSegment(t, version) })
+	}
+}
+
+func replayOlderSegment(t *testing.T, version byte) {
 	dir := t.TempDir()
 	walDir := filepath.Join(dir, "wal")
 	if err := os.MkdirAll(filepath.Join(walDir, store.SignalMetrics), 0o755); err != nil {
@@ -181,9 +188,9 @@ func TestWALReplaysVersion1Segment(t *testing.T) {
 	}
 	ls := model.Labels{{Name: "__name__", Value: "nh_v1"}, {Name: "job", Value: "test"}}
 	ts := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
-	// A version-1 process wrote this record before the float-list and span
-	// tags existed: version byte 1, fixed-layout samples, generic row values.
-	payload := []byte{1}
+	// The layout both versions share: a version byte, fixed-layout samples,
+	// generic row values.
+	payload := []byte{version}
 	putString := func(s string) {
 		payload = binary.AppendUvarint(payload, uint64(len(s)))
 		payload = append(payload, s...)

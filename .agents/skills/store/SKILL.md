@@ -49,7 +49,7 @@ or `sqlb.Int`. `test/sqlgolden` covers flush and ServeHot statements too.
 1. Bump `walVersion` in `wal_codec.go` and teach the decoder the new layout while
    it still reads every older version.
 2. Keep a test that replays a segment of the previous version
-   (`TestWALReplaysVersion1Segment` in `histograms_test.go` is the model).
+   (`TestWALReplaysOlderSegments` in `histograms_test.go` is the model).
 3. Note the change in `CHANGELOG.md`.
 
 ## Tests
