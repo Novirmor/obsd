@@ -4,12 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
+Prebuilt images, backups and faster log label queries. The lake schema, the WAL format and the YAML configuration do not change.
+
 ### Added
 - **Prebuilt container images:** each release publishes `ghcr.io/novirmor/obsd` for `linux/amd64` and `linux/arm64` ([tags and use](examples/README.md#prebuilt-images)). The image now carries `LICENSE` and `THIRD_PARTY_NOTICES.md` in `/usr/share/doc/obsd`.
 - **Backup and restore for standalone lakes:** `POST /api/v1/admin/backup` writes the catalog and its Parquet files to `OBSD_BACKUP_DIR` while obsd keeps serving, and `obsd -restore DIR` puts them back, also under other paths. [docs/backup.md](docs/backup.md) also covers Postgres and S3.
 
 ### Performance
 - **Log label names, values and series:** these queries read only the stream ids of the time range and take the labels from a bounded in-memory cache, instead of reading the label map of every line. Results are unchanged. `BenchmarkLabelNames` (2,000 streams, 2M lines, workstation): 247 ms → 25 ms, the first uncached query included.
+- **Measurements:** 0.2.1 against 0.2.0, and the causes of mixed-dashboard latency, in [docs/perf-0.3.0.md](docs/perf-0.3.0.md).
 
 ## [0.2.1] - 2026-12-22
 

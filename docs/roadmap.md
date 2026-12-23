@@ -1,10 +1,18 @@
 # Roadmap
 
-obsd is **0.x experimental software** (`v0.2.1`, 2026-12-22). The documented
+obsd is **0.x experimental software** (`v0.3.0`, 2026-12-23). The documented
 contracts (lake schema, WAL layout, HTTP API surface) may still change between
 minor versions, and there is no support commitment.
 
-## Current release (`v0.2.x`)
+## Current release (`v0.3.0`)
+
+- **Prebuilt container images** on GHCR for `linux/amd64` and `linux/arm64`.
+- **Backup and restore:** online backups of standalone lakes and a tested
+  procedure for Postgres and S3 ([backup.md](backup.md)).
+- **Faster log label queries:** `labels` and `series` read stream ids instead
+  of every line's labels ([perf-0.3.0.md](perf-0.3.0.md)).
+
+## Previous releases (`v0.2.x`)
 
 `v0.2.1` is a security and dependency update of `v0.2.0`, which brought:
 
@@ -25,7 +33,7 @@ minor versions, and there is no support commitment.
   `perf:analyze`, `perf:diff-profile`, `perf:bench-flame`), and 7 targeted
   ingest/store/PromQL allocation optimizations.
 
-## Previous release (`v0.1.0`, 2026-12-01)
+## First release (`v0.1.0`, 2026-12-01)
 
 - **Unified store & APIs:** metrics, logs and traces stored as Parquet files
   tracked by a DuckLake catalog and queried with embedded DuckDB; Prometheus
@@ -35,13 +43,14 @@ minor versions, and there is no support commitment.
   `query` scaling, local WAL crash recovery, write backpressure, and L1–L5
   verification.
 
-## Near-term (`v0.3.0+`): performance & scale
+## Near-term (`v0.4.0+`): performance & scale
 
 - **Close the remaining large-corpus metrics/traces ingest gap** to native
   Prometheus and Jaeger (obsd already leads on large-corpus queries and
   standalone log ingest).
 - **Smooth mixed-dashboard tail latency under maximum-rate ingest** in both
-  standalone and split modes.
+  standalone and split modes. In standalone, queries compete with ingest for
+  CPU ([measurements](perf-0.3.0.md#3-where-mixed-dashboard-latency-comes-from)).
 
 ## Planned: production & ecosystem features
 

@@ -86,7 +86,7 @@ flowchart LR
 
 | | |
 |---|---|
-| Release | **0.2.1**, 2026-12-22 (tag `v0.2.1`; built from source; releases after it also publish [container images](examples/README.md#prebuilt-images); previous: `v0.2.0`) |
+| Release | **0.3.0**, 2026-12-23 (tag `v0.3.0`; [container images](examples/README.md#prebuilt-images) or build from source; previous: `v0.2.1`) |
 | Maturity | **Experimental.** A young, 0.x project: expect changes; see below |
 | PromQL conformance (official suite, 661 queries, against Prometheus 3.7) | 661 / 661, also with native histograms enabled |
 | Upstream Prometheus, Loki, Jaeger and OTLP cases, including native histograms | 80 / 80 |

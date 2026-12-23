@@ -15,11 +15,11 @@ Which one to choose: [architecture and recommended setups](../docs/architecture.
 
 ## Prebuilt images
 
-Releases after 0.2.1 publish `ghcr.io/novirmor/obsd` for `linux/amd64` and
+Releases from 0.3.0 on publish `ghcr.io/novirmor/obsd` for `linux/amd64` and
 `linux/arm64`. Any stack here runs one instead of building:
 
 ```bash
-export OBSD_IMAGE=ghcr.io/novirmor/obsd:X.Y.Z  # a release after 0.2.1
+export OBSD_IMAGE=ghcr.io/novirmor/obsd:X.Y.Z  # 0.3.0 or later
 docker compose up -d --no-build --wait
 ```
 
