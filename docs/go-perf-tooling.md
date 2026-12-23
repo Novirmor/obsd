@@ -447,7 +447,7 @@ task perf:pgo-collect / task perf:pgo-ab          # PGO pipeline
 task perf:ab BASE=img NEW=img                     # end-to-end image A/B
 task perf:paired -- OUT base=img new=img          # rotating large-corpus CPU trial
 task perf:steady -- OUT base=img new=img          # fixed ingest rate: query latency and CPU used
-task perf:steady -- OUT base=img new=img --factor 4   # the same with both CPUs full
+task perf:steady -- OUT base=img new=img --factor 4   # the same with both CPUs full; both wait for a quiet machine and repeat disturbed trials
 task perf:sysprofile -- bench/sys/1               # whole process with DuckDB frames, disk, memory; HTML flame graphs
 task lint / task vuln
 task vps:sync / task vps:run -- test:l5
