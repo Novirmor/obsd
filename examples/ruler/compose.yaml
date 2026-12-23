@@ -15,6 +15,7 @@ services:
     restart: unless-stopped
     mem_limit: 1g
     ports: ["9090:9090", "4317:4317", "4318:4318"]
+    environment: {OBSD_SPAN_METRICS: "on"}
     volumes:
       - obsd-data:/data
       - ../standalone/obsd.yaml:/etc/obsd/example.yaml:ro
@@ -38,6 +39,7 @@ services:
       - ruler-wal:/data/ruler-wal
       - ./ruler.yml:/etc/obsd/ruler.yml:ro
       - ./rules.yml:/etc/obsd/rules.yml:ro
+      - ./span-rules.yml:/etc/obsd/span-rules.yml:ro
     depends_on: {obsd: {condition: service_healthy}}
 
 volumes:

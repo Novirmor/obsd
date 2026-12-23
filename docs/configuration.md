@@ -82,6 +82,35 @@ Which combination to deploy:
   `ResourceExhausted`). Nothing is dropped silently: retry after the
   header's delay.
 
+## Span metrics
+
+With `OBSD_SPAN_METRICS=on`, each ingester counts the spans it stores and
+writes the totals as normal metrics, so PromQL, retention, backups and ruler
+alerts work on them. Names, labels and buckets are those of the OpenTelemetry
+span metrics connector:
+
+| Metric | Type |
+|---|---|
+| `traces_span_metrics_calls_total` | counter |
+| `traces_span_metrics_duration_milliseconds` | classic histogram |
+
+Labels: `service_name`, `span_name`, `span_kind` (`SPAN_KIND_SERVER`, …),
+`status_code` (`STATUS_CODE_ERROR`, …) and `instance`. Example rules:
+[span-rules.yml](../examples/ruler/span-rules.yml).
+
+- **Sum over `instance`.** Each ingester has its own counters. `instance` is
+  `OBSD_NODE_ID`, or host and port without it. It must be unique, and stay
+  the same over a restart.
+- **Counters restart from zero** with the process, which `rate()` handles. A
+  clean stop writes the last values first. After a crash, the spans since the
+  last write are stored but not counted: WAL replay does not count again.
+- **Keep span names few:** names with ids in them reach
+  `OBSD_SPAN_METRICS_LIMIT` quickly. Watch
+  `obsd_span_metrics_overflow_spans_total`.
+- **An hour without spans** ends a combination's series.
+- **Do not also send** the connector's own metrics for the same services:
+  they have the same names.
+
 ## Operations endpoints
 
 > **Network exposure:** `/internal/v1/hot`, `/api/v1/admin/*`,
@@ -133,5 +162,6 @@ time. The Docker images already contain them.
 | `obsd_hot_read_retries_total`, `obsd_hot_read_partial_total` | remote hot-read retries during orphan takeover, and queries that fell back to partial hot results |
 | `obsd_cluster_ingesters` | ingester registrations observed in Valkey by state (`active`, `draining`, `orphaned`) |
 | `obsd_peer_forward_requests_total` | consistent-hash peer-forward requests by signal (`metrics`, `logs`, `traces`) and outcome (`ok`, `local_fallback`, `error`) |
+| `obsd_span_metrics_series`, `obsd_span_metrics_overflow_spans_total`, `obsd_span_metrics_write_failures_total` | [span metrics](#span-metrics): label combinations now, spans counted past the limit, failed writes (the next one catches up); only when they are on |
 | `obsd_duckdb_memory_bytes`, `obsd_duckdb_temporary_storage_bytes` | DuckDB memory and disk spill, per tag |
 | `obsd_go_cpu_seconds_total`, `obsd_go_gc_cpu_seconds_total`, `obsd_go_gc_cycles_total`, `obsd_go_heap_objects_bytes`, `obsd_go_heap_released_bytes`, `obsd_go_memory_mapped_bytes`, `obsd_go_maxprocs`, `obsd_go_cgo_calls_total` | Go runtime: CPU, GC, heap (DuckDB memory excluded), cgo crossings |

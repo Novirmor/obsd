@@ -27,9 +27,11 @@ type Service struct {
 	Limits  *limits.Limiter
 	Stats   *Stats
 	Router  *Router
-	Log     *slog.Logger
-	MaxBody int64
-	series  *seriesCache
+	// SpanMetrics counts the stored spans; nil when it is off.
+	SpanMetrics *SpanMetrics
+	Log         *slog.Logger
+	MaxBody     int64
+	series      *seriesCache
 }
 
 func NewService(cfg *config.Config, st *store.Store, log *slog.Logger) *Service {
@@ -214,6 +216,7 @@ func (s *Service) WriteTracesLocal(b *store.Batch, n int) error {
 		return err
 	}
 	s.Stats.Spans.Add(int64(n))
+	s.SpanMetrics.Count(b)
 	return nil
 }
 

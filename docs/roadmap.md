@@ -62,8 +62,8 @@ Details and acceptance criteria: [v0.4.0-plan.md](v0.4.0-plan.md).
 
 ## Later: performance & scale
 
-Deferred until the features above are done, together with the VPS
-measurements this work needs.
+A first round is done ([results](perf-0.4.0.md#round-results)); the rest, and
+the VPS measurements it needs, wait until the features above are done.
 
 - **Smooth mixed-dashboard tail latency under maximum-rate ingest** in both
   standalone and split modes. In standalone, queries compete with ingest for
