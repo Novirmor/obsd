@@ -7,6 +7,9 @@ All notable changes to this project will be documented in this file.
 ### Added
 - **Prebuilt container images:** each release publishes `ghcr.io/novirmor/obsd` for `linux/amd64` and `linux/arm64` ([tags and use](examples/README.md#prebuilt-images)). The image now carries `LICENSE` and `THIRD_PARTY_NOTICES.md` in `/usr/share/doc/obsd`.
 
+### Performance
+- **Log label names, values and series:** these queries read only the stream ids of the time range and take the labels from a bounded in-memory cache, instead of reading the label map of every line. Results are unchanged. `BenchmarkLabelNames` (2,000 streams, 2M lines, workstation): 247 ms → 25 ms, the first uncached query included.
+
 ## [0.2.1] - 2026-12-22
 
 A security and dependency release. The lake schema, the WAL format and the configuration do not change.

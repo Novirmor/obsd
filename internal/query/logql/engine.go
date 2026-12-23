@@ -24,6 +24,8 @@ type Options struct {
 type Engine struct {
 	st   *store.Store
 	opts Options
+
+	streamLabels streamCache
 }
 
 func NewEngine(st *store.Store, o Options) *Engine {
