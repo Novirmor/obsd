@@ -44,11 +44,11 @@ func (s *Store) flushTable(ctx context.Context, tx *sql.Tx, g *gen, t *Table) er
 // the sort compares one integer instead of two text columns: the series of
 // this generation are ranked first, and the rows then sort by (rank, ts).
 func (t *Table) derivedFlushSQL(hot string) sqlb.SQL {
-	return sqlb.Fmt("INSERT INTO lake.%s (%s) SELECT %s FROM memory.main.%s h LEFT JOIN ("+
-		"SELECT k.tenant_id, k.series_id, n.metric_name, row_number() OVER (ORDER BY k.tenant_id, n.metric_name, k.series_id) AS series_rank "+
-		"FROM (SELECT DISTINCT tenant_id, series_id FROM memory.main.%s) k "+
-		"LEFT JOIN (SELECT series_id, any_value(metric_name) AS metric_name FROM lake.metrics_series GROUP BY series_id) n ON n.series_id = k.series_id"+
-		") s ON s.series_id = h.series_id AND s.tenant_id = h.tenant_id ORDER BY s.series_rank, h.ts",
+	return sqlb.Fmt(`INSERT INTO lake.%s (%s) SELECT %s FROM memory.main.%s h LEFT JOIN (
+		SELECT k.tenant_id, k.series_id, n.metric_name, row_number() OVER (ORDER BY k.tenant_id, n.metric_name, k.series_id) AS series_rank
+		FROM (SELECT DISTINCT tenant_id, series_id FROM memory.main.%s) k
+		LEFT JOIN (SELECT series_id, any_value(metric_name) AS metric_name FROM lake.metrics_series GROUP BY series_id) n ON n.series_id = k.series_id
+		) s ON s.series_id = h.series_id AND s.tenant_id = h.tenant_id ORDER BY s.series_rank, h.ts`,
 		t.ident(), t.lakeProjection(), t.hotDerivedSelect(), sqlb.Ident(hot), sqlb.Ident(hot))
 }
 
