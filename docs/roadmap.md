@@ -42,8 +42,6 @@ minor versions, and there is no support commitment.
   standalone log ingest).
 - **Smooth mixed-dashboard tail latency under maximum-rate ingest** in both
   standalone and split modes.
-- **Log stream catalog / label-index acceleration** so LogQL `labels` and
-  `series` queries do not scan label columns over the full time range.
 
 ## Planned: production & ecosystem features
 
