@@ -106,7 +106,7 @@ func (e *Engine) streams(ctx context.Context, sn *store.Snapshot, tenant string,
 }
 
 func (e *Engine) streamIDs(ctx context.Context, query sqlb.SQL) ([]uint64, error) {
-	rows, err := e.st.DB.QueryContext(ctx, query.String())
+	rows, err := e.st.Query(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +123,7 @@ func (e *Engine) streamIDs(ctx context.Context, query sqlb.SQL) ([]uint64, error
 }
 
 func (e *Engine) fetchStreamLabels(ctx context.Context, query sqlb.SQL) (map[uint64]model.Labels, error) {
-	rows, err := e.st.DB.QueryContext(ctx, query.String())
+	rows, err := e.st.Query(ctx, query)
 	if err != nil {
 		return nil, err
 	}

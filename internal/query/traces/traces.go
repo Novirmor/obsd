@@ -59,7 +59,7 @@ func (e *Engine) run(ctx context.Context, fn func(ctx context.Context, sn *store
 }
 
 func (e *Engine) strings(ctx context.Context, query sqlb.SQL) ([]string, error) {
-	rows, err := e.st.DB.QueryContext(ctx, query.String())
+	rows, err := e.st.Query(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +99,7 @@ func (e *Engine) Operations(ctx context.Context, tenant, service, kind string, s
 		if kind != "" {
 			cond = sqlb.Fmt("%s AND kind = %s", cond, q(kind))
 		}
-		rows, err := e.st.DB.QueryContext(ctx, sqlb.Fmt("SELECT DISTINCT name, kind FROM %s WHERE %s ORDER BY 1, 2", sn.From(store.Spans), cond).String())
+		rows, err := e.st.Query(ctx, sqlb.Fmt("SELECT DISTINCT name, kind FROM %s WHERE %s ORDER BY 1, 2", sn.From(store.Spans), cond))
 		if err != nil {
 			return err
 		}
@@ -163,7 +163,7 @@ func scanLabels(ks, vs []any) model.Labels {
 }
 
 func (e *Engine) loadSpans(ctx context.Context, query sqlb.SQL) ([]Trace, error) {
-	rows, err := e.st.DB.QueryContext(ctx, query.String())
+	rows, err := e.st.Query(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -291,10 +291,10 @@ func (e *Engine) Dependencies(ctx context.Context, tenant string, start, end tim
 	err := e.run(ctx, func(ctx context.Context, sn *store.Snapshot) error {
 		from := sn.From(store.Spans)
 		cond := sqlb.Fmt("tenant_id = %s AND start_ts BETWEEN %s AND %s", q(tenant), ts(start), ts(end))
-		rows, err := e.st.DB.QueryContext(ctx, sqlb.Fmt(`
+		rows, err := e.st.Query(ctx, sqlb.Fmt(`
 			WITH s AS (SELECT trace_id, span_id, parent_span_id, service_name FROM %s WHERE %s)
 			SELECT p.service_name, c.service_name, count(*) FROM s c JOIN s p ON c.trace_id = p.trace_id AND c.parent_span_id = p.span_id
-			WHERE p.service_name <> c.service_name GROUP BY 1, 2 ORDER BY 1, 2`, from, cond).String())
+			WHERE p.service_name <> c.service_name GROUP BY 1, 2 ORDER BY 1, 2`, from, cond))
 		if err != nil {
 			return err
 		}

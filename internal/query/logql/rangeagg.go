@@ -44,7 +44,7 @@ func (ev *evaluator) rangeAggStreams(ra *RangeAgg, g grid, gr *Grouping, pushed 
 		GROUP BY stream_id, s.t`,
 		sqlb.Int(g.start), sqlb.Int(g.end+1), sqlb.Int(g.step), cols, ev.sn.FromSince(ev.ctx, store.Logs, fromNs, ev.remoteFilter(ra.Log)),
 		ev.where(ra.Log, pushed, fromNs, toNs, true), agg, sqlb.Int(ra.Offset.Milliseconds()+rng(ra)), sqlb.Int(ra.Offset.Milliseconds()))
-	rows, err := ev.e.st.DB.QueryContext(ev.ctx, counts.String())
+	rows, err := ev.e.st.Query(ev.ctx, counts)
 	if err != nil {
 		return nil, false, err
 	}
@@ -116,7 +116,7 @@ func (ev *evaluator) totalCount(ra *RangeAgg, g grid) (*vec, error) {
 		ON l.st > (s.t - %s) * 1000000 AND l.st <= (s.t - %s) * 1000000 GROUP BY s.t`,
 		sqlb.Int(g.start), sqlb.Int(g.end+1), sqlb.Int(g.step), ev.sn.FromSince(ev.ctx, store.Logs, from, ev.remoteFilter(ra.Log)),
 		ev.where(ra.Log, pushed, from, to, true), sqlb.Int(off+window), sqlb.Int(off))
-	rows, err := ev.e.st.DB.QueryContext(ev.ctx, query.String())
+	rows, err := ev.e.st.Query(ev.ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +209,7 @@ func (ev *evaluator) rangeAggFast(ra *RangeAgg, g grid, pg *pushGrouping, pushed
 			GROUP BY l.g, s.t`,
 		sqlb.Int(g.start), sqlb.Int(g.end+1), sqlb.Int(g.step), groupExpr(gr, sqlb.Fmt("map_concat(labels, attrs)")), ev.sn.FromSince(ev.ctx, store.Logs, fromNs, ev.remoteFilter(ra.Log)),
 		ev.where(ra.Log, pushed, fromNs, toNs, true), agg, sqlb.Int(off+rng), sqlb.Int(off))
-	rows, err := ev.e.st.DB.QueryContext(ev.ctx, query.String())
+	rows, err := ev.e.st.Query(ev.ctx, query)
 	if err != nil {
 		return nil, err
 	}

@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Performance
+- **Read queries load the DuckLake catalog once:** each query now runs in one transaction, instead of loading the catalog state to prepare and again to execute. Dashboard panels over 20 small files take about 4 to 7% less time (workstation, 8 alternating runs per build, medians: log count 16.0 → 14.9 ms, traces by service 23.8 → 22.3 ms, by span tag 24.1 → 23.0 ms).
+
 ## [0.3.0] - 2026-12-23
 
 Prebuilt images, backups and faster log label queries. The lake schema, the WAL format and the YAML configuration do not change.

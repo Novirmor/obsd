@@ -69,7 +69,7 @@ func (q *storeQuerier) LabelValues(ctx context.Context, name string, _ *storage.
 	}
 	qy := sqlb.Fmt("SELECT DISTINCT %s AS v FROM %s WHERE %s AND coalesce(%s, '') <> '' ORDER BY v",
 		expr, rel, sqlb.Join(conds, " AND "), expr)
-	rows, err := q.sn.Store().DB.QueryContext(ctx, qy.String())
+	rows, err := q.sn.Store().Query(ctx, qy)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -89,7 +89,7 @@ func (q *storeQuerier) LabelNames(ctx context.Context, _ *storage.LabelHints, ma
 	conds := seriesConditions(q.tenant, matchers, q.mint, q.maxt)
 	rel := q.sn.FromWithFilter(ctx, store.MetricsSeries, math.MinInt64, remoteFilter(q.tenant, matchers))
 	qy := sqlb.Fmt("SELECT DISTINCT unnest(map_keys(labels)) AS n FROM %s WHERE %s ORDER BY n", rel, sqlb.Join(conds, " AND "))
-	rows, err := q.sn.Store().DB.QueryContext(ctx, qy.String())
+	rows, err := q.sn.Store().Query(ctx, qy)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -112,7 +112,7 @@ func (q *storeQuerier) selectSeries(ctx context.Context, matchers []*labels.Matc
 	rel := q.sn.FromWithFilter(ctx, store.MetricsSeries, math.MinInt64, remoteFilter(q.tenant, matchers))
 	qy := sqlb.Fmt("SELECT series_id, any_value(map_keys(labels)) AS ks, any_value(map_values(labels)) AS vs FROM %s WHERE %s GROUP BY series_id ORDER BY series_id",
 		rel, sqlb.Join(conds, " AND "))
-	rows, err := q.sn.Store().DB.QueryContext(ctx, qy.String())
+	rows, err := q.sn.Store().Query(ctx, qy)
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +190,7 @@ func (q *storeQuerier) loadFloats(ctx context.Context, ids []uint64, mint, maxt,
 	rel := q.sn.FromWithFilter(ctx, store.MetricsSamples, fromNs, f)
 	qy := sqlb.Fmt("SELECT series_id, epoch_ms(ts), value FROM %s WHERE tenant_id = %s AND ts >= %s AND ts <= %s AND series_id IN (%s) ORDER BY series_id, ts",
 		rel, sqlb.Str(q.tenant), tsLit(mint), tsLit(maxt), seriesIDList(ids))
-	rows, err := q.sn.Store().DB.QueryContext(ctx, qy.String())
+	rows, err := q.sn.Store().Query(ctx, qy)
 	if err != nil {
 		return err
 	}
@@ -218,7 +218,7 @@ func (q *storeQuerier) loadHistograms(ctx context.Context, ids []uint64, mint, m
 		counter_reset_hint, pos_spans, pos_buckets, neg_spans, neg_buckets, custom_values, stale
 		FROM %s WHERE tenant_id = %s AND ts >= %s AND ts <= %s AND series_id IN (%s) ORDER BY series_id, ts`,
 		rel, sqlb.Str(q.tenant), tsLit(mint), tsLit(maxt), seriesIDList(ids))
-	rows, err := q.sn.Store().DB.QueryContext(ctx, qy.String())
+	rows, err := q.sn.Store().Query(ctx, qy)
 	if err != nil {
 		return err
 	}

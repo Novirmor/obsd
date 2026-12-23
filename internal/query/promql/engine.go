@@ -255,7 +255,7 @@ func (e *Engine) runScalar(ctx context.Context, c *compiler, r *rel, tm timing, 
 		}
 	} else {
 		sqlText := c.sql(sqlb.Fmt("SELECT t, v FROM %s ORDER BY t", r.cte))
-		rows, err := e.st.DB.QueryContext(ctx, sqlText.String())
+		rows, err := e.st.Query(ctx, sqlText)
 		if err != nil {
 			return nil, execErr(ctx, err)
 		}
@@ -312,7 +312,7 @@ func execErr(ctx context.Context, err error) error {
 
 // collect groups (keys, values, t, v) rows into series by label set.
 func (e *Engine) collect(ctx context.Context, sqlText sqlb.SQL, dupCheck bool) (*Result, error) {
-	rows, err := e.st.DB.QueryContext(ctx, sqlText.String())
+	rows, err := e.st.Query(ctx, sqlText)
 	if err != nil {
 		return nil, execErr(ctx, err)
 	}

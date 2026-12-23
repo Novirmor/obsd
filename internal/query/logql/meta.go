@@ -167,7 +167,7 @@ func (e *Engine) Volume(ctx context.Context, tenant, selector string, start, end
 		}
 		query := sqlb.Fmt("SELECT map_keys(g), map_values(g), sum(strlen(body))::DOUBLE AS b FROM (SELECT %s AS g, body FROM %s WHERE %s) GROUP BY g ORDER BY b DESC LIMIT %s",
 			groupExpr(gr, sqlb.Fmt("labels")), sn.From(store.Logs), w, sqlb.Int(max(limit, 1)))
-		rows, err := e.st.DB.QueryContext(ctx, query.String())
+		rows, err := e.st.Query(ctx, query)
 		if err != nil {
 			return err
 		}

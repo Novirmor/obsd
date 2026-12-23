@@ -140,7 +140,7 @@ func (e *Engine) resolveGroupedRateSeriesFromDB(ctx context.Context, idx *rateSe
 	groupExpr := sqlfn.KeepLabels(sqlb.Fmt("any_value(labels)"), strList(a.Grouping))
 	meta := sqlb.Fmt(`SELECT series_id, map_keys(%s), map_values(%s) FROM %s WHERE %s GROUP BY series_id ORDER BY series_id LIMIT %s`,
 		groupExpr, groupExpr, c.sn.From(store.MetricsSeries), sqlb.Join(seriesConditions(c.tenant, vs.LabelMatchers, lo, hi), " AND "), sqlb.Int(maxIDs+1))
-	rows, err := e.st.DB.QueryContext(ctx, meta.String())
+	rows, err := e.st.Query(ctx, meta)
 	if err != nil {
 		return false, execErr(ctx, err)
 	}
@@ -282,6 +282,11 @@ func (e *Engine) groupedRate(ctx context.Context, c *compiler, top parser.Expr, 
 		return nil, execErr(ctx, err)
 	}
 	defer conn.Close()
+	tx, err := conn.BeginTx(ctx, nil) // load the catalog once, see store.Query
+	if err != nil {
+		return nil, execErr(ctx, err)
+	}
+	defer tx.Rollback()
 	q := sqlb.Fmt(`SELECT series_id, epoch_ms(ts), value FROM %s WHERE %s AND value IS NOT NULL`, relation, where)
 	readStart := time.Now()
 	ps, points, streamed, scanTime, err := scanGroupedRatePoints(ctx, conn, q.String(), lo, idx.byID)

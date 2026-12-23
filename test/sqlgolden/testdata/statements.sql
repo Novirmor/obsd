@@ -360,6 +360,8 @@ LOAD ducklake
 -- ;;
 LOAD httpfs
 -- ;;
+ROLLBACK
+-- ;;
 SELECT (SELECT max(snapshot_id) FROM __ducklake_metadata_lake.ducklake_snapshot), t.table_name, c.column_name, s.max_value
 	FROM __ducklake_metadata_lake.ducklake_table_column_stats s
 	JOIN __ducklake_metadata_lake.ducklake_table t ON t.table_id = s.table_id AND t.end_snapshot IS NULL
