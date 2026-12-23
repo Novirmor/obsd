@@ -43,21 +43,34 @@ minor versions, and there is no support commitment.
   `query` scaling, local WAL crash recovery, write backpressure, and L1–L5
   verification.
 
-## Near-term (`v0.4.0+`): performance & scale
+## Next (`v0.4.0`): signals that work together
 
-- **Close the remaining large-corpus metrics/traces ingest gap** to native
-  Prometheus and Jaeger (obsd already leads on large-corpus queries and
-  standalone log ingest).
+- **Span metrics:** request counts, errors and durations per service, computed
+  from stored traces and queryable with PromQL, without a separate collector.
+- **Trace alerting:** ruler rules over those metrics.
+
+## Then (`v0.5.0`): secure deployment
+
+- **A separate admin listener** for `/internal/*`, `/api/v1/admin/*` and
+  `/metrics`, so the public port serves only ingest and queries.
+- **TLS and access tokens** for writes, reads and traffic between nodes.
+- **Backup schedule and metric,** so a missing backup can raise an alert.
+- **Helm chart** for standalone and split.
+
+## Later: performance & scale
+
+Deferred until the features above are done, together with the VPS
+measurements this work needs.
+
 - **Smooth mixed-dashboard tail latency under maximum-rate ingest** in both
   standalone and split modes. In standalone, queries compete with ingest for
   CPU ([measurements](perf-0.3.0.md#3-where-mixed-dashboard-latency-comes-from)).
-
-## Planned: production & ecosystem features
-
-- **Span metrics and trace alerting.**
-- **Kubernetes/Helm manifests** as adoption grows.
+- **Close the remaining large-corpus metrics/traces ingest gap** to native
+  Prometheus and Jaeger (obsd already leads on large-corpus queries and
+  standalone log ingest).
+- **Deep log pagination** without `LIMIT/OFFSET`.
 
 ## Not planned right now
 
-- Managed multi-tenant SaaS control plane or built-in user management (use a
-  reverse proxy for authentication and TLS).
+- Managed multi-tenant SaaS control plane or built-in user management (until
+  `v0.5.0`, use a reverse proxy for authentication and TLS).
