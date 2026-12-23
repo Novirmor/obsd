@@ -17,6 +17,7 @@ read-consistency model the invariants protect.
 | `flush.go` | rotation, the lake commit and its resolution, GC of hot tables |
 | `snapshot.go` | read path: `Acquire`, `Snapshot.From`, hot parts |
 | `recover.go` | WAL replay at start-up |
+| `backup.go` | backup and restore of a file catalog with local data |
 | `wal.go` | WAL writer, sync loop, fsync |
 | `wal_codec.go` | WAL record format (`walVersion`), encode and decode |
 | `wal_segments.go` | segment files: read back, list, commit info |

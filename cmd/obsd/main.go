@@ -22,6 +22,7 @@ import (
 	"github.com/novirmor/obsd/internal/envvar"
 	"github.com/novirmor/obsd/internal/ruler"
 	"github.com/novirmor/obsd/internal/server"
+	"github.com/novirmor/obsd/internal/store"
 )
 
 func main() {
@@ -33,6 +34,7 @@ func main() {
 	printCfg := flag.Bool("print-config", false, "print the effective configuration and exit")
 	version := flag.Bool("version", false, "print version and exit")
 	installExt := flag.String("install-extensions", "", "download the DuckDB extensions obsd needs into this directory and exit")
+	restore := flag.String("restore", "", "restore this backup directory to the configured catalog and data path, which must not exist yet, and exit")
 	flag.Parse()
 	if *installExt != "" {
 		if err := installExtensions(*installExt); err != nil {
@@ -64,6 +66,15 @@ func main() {
 	log := newLogger(cfg.Log)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if *restore != "" {
+		info, err := store.Restore(ctx, cfg, *restore)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "restore:", err)
+			os.Exit(1)
+		}
+		fmt.Printf("restored %d files (%d bytes), catalog %s\n", info.Files, info.Bytes, info.Path)
+		return
+	}
 	log.Info("starting obsd", "version", server.Version, "preset", cfg.Preset, "roles", cfg.Roles)
 	// The Go heap is small next to DuckDB's C memory but churns hard during
 	// ingest: at the default GOGC=100 a few MiB of live heap meant ~145 GC

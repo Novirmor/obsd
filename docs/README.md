@@ -12,6 +12,8 @@ the status, how to choose a setup and the limitations.
   client configurations and a smoke test.
 - [Configuration and operations](configuration.md): config file, presets,
   roles, tenants, limits, operations endpoints.
+- [Backup and restore](backup.md): online backups of a standalone lake, and
+  the procedure for Postgres and S3.
 - [Environment variables](environment.md): runtime knobs, the secret and
   endpoint overrides, benchmark switches.
 - [Query languages and protocols](query-languages.md): PromQL → SQL, the

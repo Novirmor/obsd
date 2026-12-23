@@ -47,7 +47,7 @@ minor versions, and there is no support commitment.
 
 ## Planned: production & ecosystem features
 
-- **Span metrics, trace alerting, and snapshot-pinned backups.**
+- **Span metrics and trace alerting.**
 - **Prebuilt container images (GHCR) and Kubernetes/Helm manifests** as
   adoption grows.
 

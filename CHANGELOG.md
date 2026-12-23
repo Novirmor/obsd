@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Backup and restore for standalone lakes:** `POST /api/v1/admin/backup` writes the catalog and its Parquet files to `OBSD_BACKUP_DIR` while obsd keeps serving, and `obsd -restore DIR` puts them back, also under other paths. [docs/backup.md](docs/backup.md) also covers Postgres and S3.
+
 ## [0.2.1] - 2026-12-22
 
 A security and dependency release. The lake schema, the WAL format and the configuration do not change.
