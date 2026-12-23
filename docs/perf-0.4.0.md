@@ -32,3 +32,18 @@ Experiments against the kept build, each with its own reference run:
 Two ideas lost in the older mixed phase (6 passes, noisy): a 32 MB metrics
 buffer (median 61.9 against 49.5 ms), and a flush that waits up to 300 ms for
 running queries (50.3 against 49.5 ms).
+
+## Ideas measured and dropped
+
+Medians of 40 to 80 runs against small lakes, in process, without ingest:
+
+| Idea | Result |
+|---|---|
+| Skip the driver's prepare step, so DuckDB plans a query once | 0 to 7% faster, not stable; needs access to the driver's private connection |
+| Trace search with one shared source CTE | 15.1 against 14.1 ms: slower |
+| Trace search as two statements | about 16 against 14.1 ms: slower |
+| `parquet_metadata_cache` | 10.2 against 11.1 ms in one run; not followed up |
+
+Parsing SQL costs about 0.2 ms per 1,000 characters, 3.5% of all CPU under
+the steady load. Shorter generated SQL is worth a try before anything that
+changes the plan.
