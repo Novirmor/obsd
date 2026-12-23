@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 - **Prebuilt container images:** each release publishes `ghcr.io/novirmor/obsd` for `linux/amd64` and `linux/arm64` ([tags and use](examples/README.md#prebuilt-images)). The image now carries `LICENSE` and `THIRD_PARTY_NOTICES.md` in `/usr/share/doc/obsd`.
+- **Backup and restore for standalone lakes:** `POST /api/v1/admin/backup` writes the catalog and its Parquet files to `OBSD_BACKUP_DIR` while obsd keeps serving, and `obsd -restore DIR` puts them back, also under other paths. [docs/backup.md](docs/backup.md) also covers Postgres and S3.
 
 ### Performance
 - **Log label names, values and series:** these queries read only the stream ids of the time range and take the labels from a bounded in-memory cache, instead of reading the label map of every line. Results are unchanged. `BenchmarkLabelNames` (2,000 streams, 2M lines, workstation): 247 ms → 25 ms, the first uncached query included.

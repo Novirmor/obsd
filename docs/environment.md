@@ -14,6 +14,7 @@ prefixes. These are existing interfaces, not interchangeable aliases.
 | Variable | Default | Meaning |
 |:---|:---|:---|
 | `OBSD_WAL_BACKEND` | `auto` | `auto` and `local`: local WAL files (off when `OBSD_WAL_DIR=off`), also when Valkey is configured. `redis`: Valkey shared WAL (`OBSD_WAL_REDIS_ADDR` or `OBSD_REDIS_ADDR`), needed for multi-ingester HA; it is only as durable as that Valkey, so run it with `appendonly yes` + `appendfsync always` or set `OBSD_WAL_REDIS_WAIT_REPLICAS` (obsd logs a warning otherwise). Rows replayed from a local WAL are flushed to the lake before the switch. `off`: disable WAL. |
+| `OBSD_BACKUP_DIR` | unset | Directory for [backups](backup.md); turns on `POST /api/v1/admin/backup`. Needs the `ingest` and `compact` roles in one process, a DuckDB or SQLite catalog and `storage.local_data_path`; obsd refuses to start otherwise. |
 | `OBSD_WAL_DIR` | `<catalog dsn>.obsd-wal` for a file catalog; beside the DuckDB temp directory for postgres; otherwise off | Write-ahead log directory, one log per signal. `off` disables the WAL: ACKed hot data can be lost on a crash. An explicit directory enables the WAL even without the `ingest` role. |
 | `OBSD_WAL_REDIS_ADDR` | unset (falls back to `OBSD_REDIS_ADDR`) | Dedicated Valkey/Redis `host:port` for the shared ingester WAL (no-TTL keys, `noeviction` policy recommended). |
 | `OBSD_WAL_REDIS_WAIT_REPLICAS` | `0` | Ingester only: if `> 0`, run Valkey `WAIT <n> 1000` after each WAL segment write to wait for synchronous replica acknowledgement before ACKing writes. |

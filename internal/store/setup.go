@@ -104,9 +104,7 @@ func storageAttachStmts(ctx context.Context, c *config.Config) ([]sqlb.SQL, stri
 	} else if err := os.MkdirAll(dataPath, 0o755); err != nil {
 		return nil, "", err
 	}
-	if !strings.HasSuffix(dataPath, "/") {
-		dataPath += "/"
-	}
+	dataPath = lakeDataPath(dataPath)
 	catalog, err := catalogAttachURI(c.Storage.Catalog)
 	if err != nil {
 		return nil, "", err
@@ -114,6 +112,15 @@ func storageAttachStmts(ctx context.Context, c *config.Config) ([]sqlb.SQL, stri
 	stmts = append(stmts, sqlb.Fmt("ATTACH IF NOT EXISTS %s AS lake (DATA_PATH %s, DATA_INLINING_ROW_LIMIT %s)",
 		sqlb.Str(catalog), sqlb.Str(dataPath), sqlb.Int(c.Storage.DataInlineRows)))
 	return stmts, dataPath, nil
+}
+
+// lakeDataPath is the form the catalog stores: attaching with any other
+// spelling is refused.
+func lakeDataPath(p string) string {
+	if !strings.HasSuffix(p, "/") {
+		p += "/"
+	}
+	return p
 }
 
 func catalogAttachURI(cat config.CatalogConfig) (string, error) {

@@ -100,7 +100,9 @@ Which combination to deploy:
 | `GET /api/v1/rules`, `GET /api/v1/alerts`, `GET /api/v1/alertmanagers` | rule groups, active alerts and discovered Alertmanagers when `rule` is enabled |
 | `POST /-/reload` | hot-reload `OBSD_SCRAPE_CONFIG` and `OBSD_RULE_CONFIG` without restarting (also triggered by `SIGHUP`) |
 | `POST /api/v1/admin/flush`, `POST /api/v1/admin/compact` | force a flush or a compaction |
+| `POST /api/v1/admin/backup` | write a [backup](backup.md) to `OBSD_BACKUP_DIR` and answer with its path; 409 while another one runs. Served only when that variable is set. |
 
+`obsd -restore DIR` restores a [backup](backup.md) and exits.
 `obsd -install-extensions DIR` downloads the DuckDB extensions ahead of
 time. The Docker images already contain them.
 

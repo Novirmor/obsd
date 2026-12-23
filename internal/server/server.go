@@ -67,6 +67,7 @@ type Server struct {
 	queryCancelled atomic.Int64
 
 	httpReadTimeout time.Duration // OBSD_HTTP_READ_TIMEOUT
+	backupDir       string        // OBSD_BACKUP_DIR; empty: no backup endpoint
 }
 
 // httpReadTimeoutFromEnv returns OBSD_HTTP_READ_TIMEOUT: the time a client
@@ -93,11 +94,15 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	if err != nil {
 		return nil, err
 	}
+	backupDir, err := backupDirFromEnv(cfg)
+	if err != nil {
+		return nil, err
+	}
 	st, err := store.Open(ctx, cfg, log)
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, log: log, Store: st, tenants: tenant.NewResolver(cfg.Auth), httpReadTimeout: readTimeout}
+	s := &Server{cfg: cfg, log: log, Store: st, tenants: tenant.NewResolver(cfg.Auth), httpReadTimeout: readTimeout, backupDir: backupDir}
 	qn := cfg.Query.MaxConcurrent
 	if qn <= 0 {
 		qn = 4
@@ -215,6 +220,9 @@ func (s *Server) Handler() http.Handler {
 			}
 			w.WriteHeader(http.StatusNoContent)
 		})
+	}
+	if s.backupDir != "" {
+		mux.HandleFunc("POST /api/v1/admin/backup", s.serveBackup)
 	}
 	return s.recoverer(mux)
 }
