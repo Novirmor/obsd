@@ -108,3 +108,53 @@ the build before it:
 
 The first pass of step 1's reference was disturbed (57 s of CPU). Without it
 the reference p95 is 167 to 181 ms per pass, against 153 to 156 ms.
+
+Steps 2 to 5 were compared in one rotation of four builds, each adding one
+step to the build before it. Trials in which other programs used the CPU were
+repeated (`--disturbed`).
+
+Both CPUs full (`--factor 4`), 4 passes:
+
+| Build | Median (ms) | p95 (ms) | CPU (s) | Verdict |
+|---|---:|---:|---:|---|
+| step 1 | 85.1 | 177.5 | 44.2 | reference |
+| + 2. Decode a known series once | 78.3 | 156.8 | 41.2 | kept: better in every pass |
+| + 3. Compressed WAL | 77.2 | 150.1 | 41.1 | latency unchanged, judged by disk below |
+| + 4, 5. Read only the needed columns | 76.6 | 159.2 | 41.3 | no difference at this load |
+
+Fixed rate (`--factor 1`), 4 passes:
+
+| Build | Median (ms) | p95 (ms) | CPU (s) | Log count (ms) | Traces by service (ms) |
+|---|---:|---:|---:|---:|---:|
+| step 1 | 23.3 | 35.8 | 23.4 | 15.4 | 21.9 |
+| + 2 | 23.1 | 35.2 | 22.4 | 15.7 | 22.0 |
+| + 3 | 23.2 | 35.9 | 22.4 | 15.3 | 22.0 |
+| + 4, 5 | 22.6 | 34.8 | 22.4 | 14.4 | 20.6 |
+
+**Steps 4 and 5 were kept on narrower evidence than the plan's rule.** Over
+all panels they are not better in every pass. They are for the log count and
+the search by service, in all four passes of the fixed rate. Trace searches by
+span or event tag and metric rates did not change.
+
+`task perf:sysprofile`, step 1 against steps 1 to 5, one run each:
+
+| Metric | Step 1 | Steps 1 to 5 |
+|---|---:|---:|
+| Disk written at the fixed rate (MB) | 344 | 239 |
+| Bytes passed to `write` at the fixed rate (MB) | 170 | 80 |
+| Write at 4x the fixed rate, CPU (s) | 42.6 | 30.6 |
+| Write at 4x the fixed rate, disk written (MB) | 918 | 567 |
+| Peak memory at the fixed rate (MB) | 483 | 479 |
+| Start after a crash (s, 5 runs) | 0.61 to 0.71 | 0.66 to 0.96 |
+
+The 0.96 s start did not repeat: the other four were 0.66 to 0.71 s.
+
+**Against the targets:** none is met. The dashboard median at the fixed rate
+is 22.6 ms (target 19), the p95 at full load about 150 to 160 ms (target 110),
+the disk 239 MB (target 150) and the write CPU 30.6 s (target 28). The disk
+still writes three times the bytes obsd hands to it, so the size of the
+records is no longer the main cost there.
+
+Two more ideas for step 4 were dropped: keeping the snapshot lookup prepared
+saves only about 0.2 ms per query, and skipping clean buffers when a query
+makes its writes visible is what the code already does.

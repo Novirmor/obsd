@@ -1,8 +1,8 @@
 # Performance round plan
 
-**Status:** in progress since 2026-12-23. The whole-process profile is done
-and the steps below are ordered by it. Results go to
-[perf-0.4.0.md](perf-0.4.0.md).
+**Status:** steps 1 to 5 are done (2026-12-24) and kept; the targets are not
+met. Results are in [perf-0.4.0.md](perf-0.4.0.md#round-results). Open: the
+split-mode profile, and steps 6 and 7, which are the maintainer's choice.
 
 ## Goal
 
