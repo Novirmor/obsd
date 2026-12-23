@@ -1,8 +1,6 @@
 package store
 
 import (
-	"strings"
-
 	"github.com/novirmor/obsd/internal/sqlb"
 )
 
@@ -327,19 +325,6 @@ func (t *Table) hotDerivedSelect() sqlb.SQL {
 			continue
 		}
 		cols = append(cols, sqlb.Fmt("h.%s", col))
-	}
-	return sqlb.Join(cols, ", ")
-}
-
-// hotDerivedSort qualifies SortBy for the derived flush/select join.
-func (t *Table) hotDerivedSort() sqlb.SQL {
-	var cols []sqlb.SQL
-	for _, name := range strings.Split(t.SortBy, ", ") {
-		if _, derived := t.Derive[name]; derived {
-			cols = append(cols, sqlb.Fmt("s.%s", sqlb.Ident(name)))
-			continue
-		}
-		cols = append(cols, sqlb.Fmt("h.%s", sqlb.Ident(name)))
 	}
 	return sqlb.Join(cols, ", ")
 }

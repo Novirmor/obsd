@@ -6,6 +6,10 @@ All notable changes to this project will be documented in this file.
 
 ### Performance
 - **Read queries load the DuckLake catalog once:** each query now runs in one transaction, instead of loading the catalog state to prepare and again to execute. Dashboard panels over 20 small files take about 4 to 7% less time (workstation, 8 alternating runs per build, medians: log count 16.0 → 14.9 ms, traces by service 23.8 → 22.3 ms, by span tag 24.1 → 23.0 ms). Under a fixed ingest rate (`task perf:steady`, 4 passes) the dashboard median goes from 23.5 to 22.7 ms and the p95 from 35.8 to 34.6 ms, better in every pass.
+- **Faster metric flushes:** a flush sorts by one precomputed series rank
+  instead of tenant and metric name text, in the same row order. With both
+  CPUs full (4 passes) the dashboard median goes from 90 to 81 ms and the p95
+  from 185 to 153 ms, better in every pass.
 
 ## [0.3.0] - 2026-12-23
 

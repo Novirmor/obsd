@@ -96,3 +96,15 @@ Share of CPU by work:
   314 MB, is outside it, mostly DuckDB.
 - **Start-up after a crash and compaction need no work.**
 - **Not covered:** split mode and the query plan of each panel.
+
+## Round results
+
+`task perf:steady --factor 4` (both CPUs full), 4 passes, each step against
+the build before it:
+
+| Step | Median (ms) | p95 (ms) | CPU (s) | Verdict |
+|---|---:|---:|---:|---|
+| 1. Sort the flush by series rank | 90.2 → 81.4 | 185.1 → 153.3 | 42.9 → 41.6 | kept: better in every pass |
+
+The first pass of step 1's reference was disturbed (57 s of CPU). Without it
+the reference p95 is 167 to 181 ms per pass, against 153 to 156 ms.
