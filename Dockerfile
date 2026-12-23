@@ -25,11 +25,16 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 RUN /out/obsd -install-extensions /out/duckdb_extensions
 
 FROM debian:bookworm-slim
+LABEL org.opencontainers.image.title="obsd" \
+      org.opencontainers.image.description="Metrics, logs and traces in one store, with the Prometheus, Loki and Jaeger APIs" \
+      org.opencontainers.image.source="https://github.com/Novirmor/obsd" \
+      org.opencontainers.image.licenses="Apache-2.0"
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/* \
     && useradd -r -u 10001 -m obsd && mkdir -p /data && chown obsd /data
 COPY --from=build /out/obsd /out/obsgen /usr/local/bin/
 COPY --from=build --chown=obsd /out/duckdb_extensions /opt/duckdb_extensions
 COPY deploy/config/ /etc/obsd/
+COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/obsd/
 USER obsd
 WORKDIR /data
 EXPOSE 9090 4317 4318

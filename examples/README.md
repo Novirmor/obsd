@@ -1,7 +1,8 @@
 # Examples
 
 Ready-to-run stacks and client configurations. Each stack builds obsd from
-this repository, so the first start takes a few minutes.
+this repository, so the first start takes a few minutes; a
+[prebuilt image](#prebuilt-images) skips the build.
 
 - [`standalone/`](standalone/): one process, one volume.
 - [`all-in-one/`](all-in-one/): single-node `obsd` (`-roles ingest,query,compact,scrape,rule`) with built-in scraping, alerting/recording rules, Alertmanager, and Grafana.
@@ -11,6 +12,24 @@ this repository, so the first start takes a few minutes.
 - [`ruler/`](ruler/): standalone `-roles rule` evaluating recording and alerting rules against `obsd` and dispatching to Alertmanager.
 
 Which one to choose: [architecture and recommended setups](../docs/architecture.md#recommended-setups).
+
+## Prebuilt images
+
+Releases after 0.2.1 publish `ghcr.io/novirmor/obsd` for `linux/amd64` and
+`linux/arm64`. Any stack here runs one instead of building:
+
+```bash
+export OBSD_IMAGE=ghcr.io/novirmor/obsd:X.Y.Z  # a release after 0.2.1
+docker compose up -d --no-build --wait
+```
+
+| Tag | Follows |
+|---|---|
+| `X.Y.Z` | one release; use this one in production |
+| `X.Y` | the newest patch release of that minor version |
+| `latest` | the newest release; 0.x minor versions can change contracts |
+
+The image includes the DuckDB extensions, so it downloads nothing at start.
 
 ## Standalone: one process
 
