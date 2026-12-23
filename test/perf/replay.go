@@ -422,6 +422,7 @@ func main() {
 	shape := flag.String("write-shape", "", "on an empty standalone store: spans-repeat, spans-unique, logs-100, logs-4096, or logs-4096-burst (overload probe)")
 	otlpHTTP := flag.Bool("otlp-http", false, "send spans as OTLP/HTTP to the write URL instead of OTLP/gRPC")
 	paired := flag.String("paired", "", "JSON list of standalone {name,http,grpc,cgroup} endpoints for the rotating large-corpus trial")
+	steady := flag.String("steady", "", "cgroup of an empty standalone store: fixed-rate ingest with a continuous dashboard")
 	unix := flag.Int64("base", base.Unix(), "corpus start (unix seconds)")
 	flag.Parse()
 	otlpHTTPTraces = *otlpHTTP
@@ -459,6 +460,10 @@ func main() {
 			panic("-async-log-size must be 0, 100, or 4096")
 		}
 		asyncBoundary(target{name: "standalone", p: *w, l: *w, g: *g}, *readers, *logSize)
+		return
+	}
+	if *steady != "" {
+		steadyReplay(target{name: "standalone", p: *w, l: *w, j: *w, g: *g}, *steady)
 		return
 	}
 	if *paired != "" {
