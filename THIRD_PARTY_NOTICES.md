@@ -2,7 +2,8 @@
 
 obsd is Apache-2.0 (see [LICENSE](LICENSE)). It embeds the Go modules
 below (direct and transitive), and the Docker image additionally ships
-the DuckDB extension binaries (`ducklake`, `httpfs`) and Debian.
+the DuckDB extension binaries (`ducklake`, `httpfs`, `sqlite`, `postgres`,
+`json`) and Debian.
 
 Regenerate with `GOFLAGS=-tags=duckdb_arrow go run
 github.com/google/go-licenses@v1.6.0 report ./cmd/obsd ./cmd/obsgen`.

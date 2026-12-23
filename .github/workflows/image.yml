@@ -1,0 +1,92 @@
+name: Image
+
+# A release tag builds, checks and publishes ghcr.io/novirmor/obsd for amd64
+# and arm64. A pull request that touches the image only builds and checks it.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  pull_request:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - .github/workflows/image.yml
+      - test/image-smoke.sh
+      - go.mod
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/novirmor/obsd
+
+jobs:
+  build:
+    name: Image ${{ matrix.arch }}
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+        with:
+          install_args: "trivy"
+      - name: Require the tag to match the source version
+        if: github.ref_type == 'tag'
+        run: grep -qxF "var Version = \"${GITHUB_REF_NAME#v}\"" internal/server/server.go
+      - name: Build
+        run: >-
+          docker build -t obsd:candidate
+          --label "org.opencontainers.image.revision=$GITHUB_SHA"
+          --label "org.opencontainers.image.version=$GITHUB_REF_NAME" .
+      - name: Smoke test
+        run: test/image-smoke.sh obsd:candidate --release
+      - name: Scan for fixable vulnerabilities
+        run: trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 obsd:candidate
+      # The pushed image is the one that was just checked, not a rebuild.
+      - name: Push this architecture
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ matrix.arch }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag obsd:candidate "$IMAGE:${GITHUB_REF_NAME#v}-$TAG"
+          docker push "$IMAGE:${GITHUB_REF_NAME#v}-$TAG"
+
+  publish:
+    name: Publish the multi-arch tags
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # all tags, to find the newest release
+      - name: Join both architectures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          version=${GITHUB_REF_NAME#v}
+          tags=(-t "$IMAGE:$version")
+          # X.Y and latest follow the newest release only, so a patch to an
+          # older line does not move latest back.
+          newest() { git tag -l "$1" --sort=-v:refname | grep -xE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1; }
+          if [ "$(newest "v${version%.*}.*")" = "$GITHUB_REF_NAME" ]; then tags+=(-t "$IMAGE:${version%.*}"); fi
+          if [ "$(newest 'v*')" = "$GITHUB_REF_NAME" ]; then tags+=(-t "$IMAGE:latest"); fi
+          docker buildx imagetools create "${tags[@]}" "$IMAGE:$version-amd64" "$IMAGE:$version-arm64"
+          docker buildx imagetools inspect "$IMAGE:$version"
