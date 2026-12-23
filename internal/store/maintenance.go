@@ -57,6 +57,8 @@ func (s *Store) ApplyRetention(ctx context.Context, now time.Time) error {
 // Compact merges small adjacent files, rewrites files with many deletes,
 // expires old snapshots and removes files no snapshot references.
 func (s *Store) Compact(ctx context.Context, now time.Time) error {
+	s.lakeFilesMu.Lock()
+	defer s.lakeFilesMu.Unlock()
 	c := s.cfg.Compact
 	steps := []sqlb.SQL{
 		sqlb.Fmt("CALL ducklake_merge_adjacent_files('lake')"),

@@ -12,6 +12,8 @@ the status, how to choose a setup and the limitations.
   client configurations and a smoke test.
 - [Configuration and operations](configuration.md): config file, presets,
   roles, tenants, limits, operations endpoints.
+- [Backup and restore](backup.md): online backups of a standalone lake, and
+  the procedure for Postgres and S3.
 - [Environment variables](environment.md): runtime knobs, the secret and
   endpoint overrides, benchmark switches.
 - [Query languages and protocols](query-languages.md): PromQL → SQL, the
@@ -56,6 +58,8 @@ the status, how to choose a setup and the limitations.
 - [VPS benchmark host](vps-benchmark-host.md): disposable DigitalOcean
   droplets; host lifecycle in [deploy/vps](../deploy/vps/README.md).
 - [Benchmark methodology](benchmarks.md).
+- [0.3.0 performance measurements](perf-0.3.0.md): log label queries, 0.2.1
+  against 0.2.0, and where mixed-dashboard latency comes from.
 - [0.2.0 performance measurements](perf-0.2.0.md): the numbers behind the
   0.2.0 release notes, regressions included.
 

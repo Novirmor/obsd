@@ -15,6 +15,7 @@ In particular, the main HTTP listener (`:9090` by default) serves both client re
 - `POST /internal/v1/hot`: split-mode internal hot-read endpoint (Arrow IPC)
 - `POST /api/v1/admin/flush`: triggers a hot-buffer flush
 - `POST /api/v1/admin/compact`: triggers lake retention and compaction
+- `POST /api/v1/admin/backup`: writes a backup to `OBSD_BACKUP_DIR` (off by default); each call uses disk space
 - `GET /api/v1/status/lake`: returns lake table and buffer statistics
 - `GET /metrics`: exposes internal process and DuckDB metrics
 

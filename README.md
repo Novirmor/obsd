@@ -86,7 +86,7 @@ flowchart LR
 
 | | |
 |---|---|
-| Release | **0.2.1**, 2026-12-22 (tag `v0.2.1`; built locally from source, no prebuilt container image yet; previous: `v0.2.0`) |
+| Release | **0.3.0**, 2026-12-23 (tag `v0.3.0`; [container images](examples/README.md#prebuilt-images) or build from source; previous: `v0.2.1`) |
 | Maturity | **Experimental.** A young, 0.x project: expect changes; see below |
 | PromQL conformance (official suite, 661 queries, against Prometheus 3.7) | 661 / 661, also with native histograms enabled |
 | Upstream Prometheus, Loki, Jaeger and OTLP cases, including native histograms | 80 / 80 |
@@ -220,10 +220,8 @@ The measurements behind this table, durability notes and sizing are in
   - Duplicate-labelset errors are detected only in the final result.
   - With NaN ties, `topk`/`bottomk` can pick different series than
     Prometheus' heap.
-- **Log label APIs and deep pagination are slow at scale.**
-  - LogQL `labels`/`series` scan the label columns of the time range; there
-    is no separate index.
-  - Log pages use `LIMIT/OFFSET` on a pinned snapshot.
+- **Deep log pagination is slow at scale.** Log pages use `LIMIT/OFFSET` on a
+  pinned snapshot.
 - **Known performance notes (`v0.1.0` VPS & `v0.2.0` workstation):**
   - Mixed dashboards during max-rate ingest have higher p95 latency than the
     native stack (`244 ms` standalone and `367 ms` split vs `101 ms` native in

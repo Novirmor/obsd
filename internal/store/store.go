@@ -103,6 +103,8 @@ type Store struct {
 	takeoverDone    chan struct{}
 
 	flushMu        sync.Mutex // one flush at a time
+	backupMu       sync.Mutex // one backup at a time
+	lakeFilesMu    sync.Mutex // Compact and Backup: a backup's files must not be removed under it
 	flushConflicts atomic.Int64
 	maintMu        sync.Mutex
 	maintLease     maintenanceLease
