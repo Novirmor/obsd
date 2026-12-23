@@ -25,7 +25,7 @@ COMPOSE = [
 ]
 
 
-def trial(out: Path, name: str, image: str, base: int) -> str:
+def trial(out: Path, name: str, image: str, base: int, factor: float) -> str:
     env = {**os.environ, "OBS_MODES_IMAGE": image, "OBSD_HTTP_PORT": "0", "OBSD_GRPC_PORT": "0"}
     env["OBSD_OTLP_HTTP_PORT"] = "0"
     compose = [*COMPOSE, "-p", "obs-steady-" + uuid4().hex[:8]]
@@ -37,7 +37,7 @@ def trial(out: Path, name: str, image: str, base: int) -> str:
         sp.run([*compose, "up", "-d", "--no-build", "--wait", "standalone"], check=True, env=env, stderr=sp.DEVNULL)
         port = {p: text("port", "standalone", str(p)).rsplit(":", 1)[-1] for p in (9090, 4317)}
         group = _cgroup_paths([text("ps", "-q", "standalone")])[0]
-        cmd = [str(out / "replay"), "-steady", str(group), "-base", str(base)]
+        cmd = [str(out / "replay"), "-steady", str(group), "-base", str(base), "-steady-factor", str(factor)]
         cmd += ["-write", f"http://127.0.0.1:{port[9090]}", "-grpc", f"127.0.0.1:{port[4317]}"]
         result = sp.check_output(cmd, text=True, env=env)
     finally:
@@ -73,6 +73,7 @@ def main() -> None:
     parser.add_argument("out", type=Path, help="new output directory")
     parser.add_argument("stages", nargs="+", help="name=image")
     parser.add_argument("--passes", type=int, default=4)
+    parser.add_argument("--factor", type=float, default=1, help="ingest rate; 4 saturates 2 CPUs, 0 is reads only")
     args = parser.parse_args()
     args.out.mkdir(parents=True)
     out = args.out.resolve()
@@ -84,7 +85,7 @@ def main() -> None:
     for i, order in enumerate(pass_orders(list(images), args.passes, images), 1):
         for name in order:
             print("Running", i, name, flush=True)
-            runs[name].append(trial(out, f"{i}-{name}", images[name], base))
+            runs[name].append(trial(out, f"{i}-{name}", images[name], base, args.factor))
     report(runs)
 
 

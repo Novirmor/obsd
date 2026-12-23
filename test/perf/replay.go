@@ -423,6 +423,8 @@ func main() {
 	otlpHTTP := flag.Bool("otlp-http", false, "send spans as OTLP/HTTP to the write URL instead of OTLP/gRPC")
 	paired := flag.String("paired", "", "JSON list of standalone {name,http,grpc,cgroup} endpoints for the rotating large-corpus trial")
 	steady := flag.String("steady", "", "cgroup of an empty standalone store: fixed-rate ingest with a continuous dashboard")
+	factor := flag.Float64("steady-factor", 1, "with -steady: multiple of the fixed ingest rate, 0 for reads only")
+	writeOnly := flag.Bool("steady-write-only", false, "with -steady: no dashboard")
 	unix := flag.Int64("base", base.Unix(), "corpus start (unix seconds)")
 	flag.Parse()
 	otlpHTTPTraces = *otlpHTTP
@@ -463,7 +465,7 @@ func main() {
 		return
 	}
 	if *steady != "" {
-		steadyReplay(target{name: "standalone", p: *w, l: *w, j: *w, g: *g}, *steady)
+		steadyReplay(target{name: "standalone", p: *w, l: *w, j: *w, g: *g}, *steady, steadyLoad{*factor, !*writeOnly})
 		return
 	}
 	if *paired != "" {

@@ -47,3 +47,52 @@ Medians of 40 to 80 runs against small lakes, in process, without ingest:
 Parsing SQL costs about 0.2 ms per 1,000 characters, 3.5% of all CPU under
 the steady load. Shorter generated SQL is worth a try before anything that
 changes the plan.
+
+## Whole-process profile
+
+`task perf:sysprofile`, one run per scenario, 2 CPU and 512 MiB, obsd run
+natively under `perf` with DuckDB frames named. The rate is a multiple of the
+fixed rate above. One run each, so small differences mean nothing.
+
+| Scenario | Wall (s) | CPU (s) | Disk written (MB) | Peak RSS (MB) |
+|---|---:|---:|---:|---:|
+| Write, 4x | 20.6 | 35.6 | 957 | 462 |
+| Write 4x with a dashboard | 21.9 | 42.5 | 880 | 564 |
+| Fixed rate with a dashboard | 20.6 | 23.7 | 339 | 507 |
+| Dashboard alone | 15.0 | 10.0 | 0 | 551 |
+| Compaction after the write | 2.5 | 3.6 | 41 | 557 |
+| Start after SIGKILL, 233,200 rows in the WAL | 0.6 | 0.6 | not measured | not measured |
+
+Peak RSS includes mapped file pages. At 4x with a dashboard both CPUs are full
+and the dashboard takes 87 ms in the median, 163 ms at p95.
+
+Share of CPU by work:
+
+| Work | Write 4x | 4x + dashboard | Fixed + dashboard |
+|---|---:|---:|---:|
+| Flush: sorting | 19.8% | 20.0% | 6.8% |
+| Flush: Parquet encoding and writing | 13.4% | 10.6% | 5.1% |
+| Remote-write decoding | 9.5% | 9.6% | 3.6% |
+| Metrics writer: series id and cache | 4.5% | 5.1% | 2.2% |
+| WAL | 6.4% | 4.6% | 2.5% |
+| Appending to the hot tables | 2.7% | 2.8% | 1.8% |
+| SQL parsing and planning | 3.9% | 2.4% | 5.3% |
+| Reading Parquet | 0.2% | 3.8% | 9.2% |
+| DuckLake commit and catalog | 1.4% | 1.9% | 3.8% |
+| Other DuckDB work, not split further | 21.3% | 22.1% | 38.7% |
+| Everything else | 16.9% | 17.1% | 21.0% |
+
+- **The WAL writes nearly everything that reaches the disk.** The fixed-rate
+  run writes 339 MB with it and 6 MB without it. The records are about
+  163 MB; syncing every 10 ms doubles that on btrfs.
+- **Sorting is the largest named cost of ingest.** The flush sorts by
+  two text columns that hardly vary. Sorting by one precomputed series rank
+  gives the same row order: 87 against 143 ms with one metric name, 76 against
+  117 ms with 200 (600,000 rows, medians of 9, in process).
+- **A dashboard alone spends about 28% on fixed work:** parsing and
+  planning 15.0%, executor set-up and tear-down 8.4%, DuckLake metadata 4.2%.
+- **Locks do not matter:** 0.16 s of contention in 22 s.
+- **The Go heap is 24 MB.** The remaining private memory, about 290 MB of
+  314 MB, is outside it, mostly DuckDB.
+- **Start-up after a crash and compaction need no work.**
+- **Not covered:** split mode and the query plan of each panel.

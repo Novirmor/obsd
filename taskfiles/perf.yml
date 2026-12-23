@@ -34,6 +34,11 @@ tasks:
     cmds:
       - uv run --no-project python test/perf/steady.py {{.CLI_ARGS}}
 
+  sysprofile:
+    desc: "Profile Go and DuckDB together in six life-cycle scenarios; needs linux-perf (task perf:sysprofile -- bench/sys/1)"
+    cmds:
+      - uv run --no-project python test/perf/sysprofile.py {{.CLI_ARGS}}
+
   paired:
     desc: "Rotating large-corpus CPU + grouped-rate trial across standalone images (task perf:paired -- OUT base=img new=img)"
     cmds:
