@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-24
+
+Span metrics, access control, a Helm chart, dashboards and automatic backups.
+New features are off by default; the lake schema and the YAML configuration do
+not change. **The WAL format changes:** 0.3.0 cannot read segments written by
+0.4.0, so stop obsd cleanly before going back.
+
 ### Added
 - **Span metrics:** `OBSD_SPAN_METRICS=on` counts calls, errors and durations
   per service and span name from the stored traces, with the names and labels
