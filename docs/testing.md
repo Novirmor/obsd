@@ -82,6 +82,7 @@ task vet               # go vet over the production build (duckdb_arrow)
 task test:all          # store consistency, catalogs, OTLP, LogQL, PromQL differential, HTTP end to end, Python
 task test:e2e          # black-box tests against the containerized stack (builds the image)
 task test:e2e-split    # the same for split roles over Postgres and S3, with hot reads and the Valkey cache
+task test:e2e-redis-secure   # the same with TLS and tokens; test:e2e-ha-secure adds admin listeners
 task test:e2e-redis    # ingester + querier + real Valkey (Redis-compatible): unflushed reads, cache hits, late-write invalidation
 task test:prometheus   # one-off: fetch the reference Prometheus into bin/
 task test:correctness  # upstream Jaeger/Loki/OTLP cases + the full PromQL suite (with native histograms)

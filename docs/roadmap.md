@@ -76,4 +76,4 @@ the VPS measurements it needs, wait until the features above are done.
 ## Not planned right now
 
 - Managed multi-tenant SaaS control plane or built-in user management (use a
-  reverse proxy; until `v0.4.0` also for TLS and tokens).
+  reverse proxy).

@@ -8,22 +8,32 @@ import (
 	"os"
 	"strings"
 
+	"github.com/novirmor/obsd/internal/access"
 	"github.com/novirmor/obsd/internal/adminport"
 	"github.com/novirmor/obsd/internal/api/apiutil"
 	"github.com/novirmor/obsd/internal/config"
 )
 
-// warnAdvertisedPort logs when this node advertises its main port to its
-// peers although the routes they call are on the admin listener.
-func warnAdvertisedPort(cfg *config.Config, adminListen string, log *slog.Logger) {
+// warnAdvertisedURL logs when the URL this node gives its peers cannot reach
+// the routes they call: the main port while those are on the admin listener,
+// or http while the listeners speak TLS.
+func warnAdvertisedURL(cfg *config.Config, adminListen string, tls bool, log *slog.Logger) {
 	u, err := url.Parse(strings.TrimSpace(os.Getenv("OBSD_ADVERTISE_URL")))
-	if adminListen == "" || err != nil || u.Port() == "" {
+	if err != nil || u.Host == "" {
 		return
 	}
-	if _, port, err := net.SplitHostPort(cfg.Server.HTTPListen); err == nil && port == u.Port() {
+	if tls && u.Scheme == "http" {
+		log.Warn("OBSD_ADVERTISE_URL is an http URL, but this node's listeners use TLS", "advertise_url", u.Redacted())
+	}
+	if _, port, err := net.SplitHostPort(cfg.Server.HTTPListen); err == nil && adminListen != "" && port == u.Port() {
 		log.Warn("OBSD_ADVERTISE_URL has the port of the main listener, but other nodes need the admin listener",
 			"advertise_url", u.Redacted(), "admin_listen", adminListen)
 	}
+}
+
+// peerClient makes the HTTP clients that call other nodes' admin routes.
+func peerClient(a *access.Access) func(*http.Transport) *http.Client {
+	return func(base *http.Transport) *http.Client { return a.Client(base, access.Admin, 0) }
 }
 
 // registerHealth serves the probes on every listener.

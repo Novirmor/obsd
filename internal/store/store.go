@@ -250,10 +250,13 @@ func backlogMaxFromEnv(cfg *config.Config) (int64, error) {
 }
 
 // Open starts DuckDB, attaches the lake and prepares hot buffers.
-func Open(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Store, error) {
+func Open(ctx context.Context, cfg *config.Config, log *slog.Logger, opts ...Option) (*Store, error) {
 	s, err := newStoreSkeleton(cfg, log)
 	if err != nil {
 		return nil, err
+	}
+	for _, opt := range opts {
+		opt(s)
 	}
 	if err := s.setup(ctx); err != nil {
 		s.DB.Close()
@@ -340,7 +343,7 @@ func newStoreSkeleton(cfg *config.Config, log *slog.Logger) (*Store, error) {
 		walTakeoverRows: map[string]*atomic.Int64{
 			SignalMetrics: {}, SignalLogs: {}, SignalTraces: {},
 		},
-		remoteHTTP:  newRemoteHTTPClient(),
+		remoteHTTP:  &http.Client{Transport: newRemoteTransport()},
 		leaseNodeID: nodeID, advertiseURL: advertiseURL,
 		leaseHeartbeat: leaseHeartbeat, leaseTTL: leaseTTL,
 	}

@@ -24,6 +24,7 @@ import (
 	"github.com/prometheus/prometheus/storage/remote"
 	tsdbagent "github.com/prometheus/prometheus/tsdb/agent"
 
+	"github.com/novirmor/obsd/internal/access"
 	"github.com/novirmor/obsd/internal/adminport"
 	"github.com/novirmor/obsd/internal/config"
 	"github.com/novirmor/obsd/internal/scraper"
@@ -56,6 +57,7 @@ type Agent struct {
 	log         *slog.Logger
 	reg         *prometheus.Registry
 	adminListen string // OBSD_ADMIN_LISTEN
+	access      *access.Access
 	rs          *remote.Storage
 	db          *tsdbagent.DB
 	runner      *scraper.Runner
@@ -71,6 +73,10 @@ func New(cfg *config.Config, log *slog.Logger) (*Agent, error) {
 		return nil, errors.New("agent role requires OBSD_SCRAPE_CONFIG or -scrape-config")
 	}
 	adminListen, err := adminport.FromEnv()
+	if err != nil {
+		return nil, err
+	}
+	acc, err := access.FromEnv(cfg, log)
 	if err != nil {
 		return nil, err
 	}
@@ -113,6 +119,7 @@ func New(cfg *config.Config, log *slog.Logger) (*Agent, error) {
 	return &Agent{
 		cfg:         cfg,
 		adminListen: adminListen,
+		access:      acc,
 		log:         log,
 		reg:         reg,
 		rs:          rs,
@@ -151,7 +158,21 @@ func (a *Agent) Reload() error {
 
 // Handler serves the main listener's routes: all of them without an admin
 // listener.
-func (a *Agent) Handler() http.Handler { return a.routes().Main }
+func (a *Agent) Handler() http.Handler {
+	return a.guard(a.routes().Main)
+}
+
+// guard asks for the tokens of the agent's routes.
+func (a *Agent) guard(h http.Handler) http.Handler {
+	admin := http.NewServeMux()
+	a.registerAdmin(admin)
+	return a.access.Guard(access.Classifier(admin, http.NewServeMux()), h)
+}
+
+func (a *Agent) registerAdmin(mux *http.ServeMux) {
+	mux.HandleFunc("POST /-/reload", a.handleReload)
+	mux.Handle("GET /metrics", promhttp.HandlerFor(a.reg, promhttp.HandlerOpts{}))
+}
 
 // routes registers the agent's HTTP routes. OBSD_ADMIN_LISTEN moves
 // /-/reload and /metrics to a listener of their own.
@@ -162,8 +183,7 @@ func (a *Agent) routes() adminport.Routes {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok\n"))
 	})
-	rt.Admin.HandleFunc("POST /-/reload", a.handleReload)
-	rt.Admin.Handle("GET /metrics", promhttp.HandlerFor(a.reg, promhttp.HandlerOpts{}))
+	a.registerAdmin(rt.Admin)
 	rt.Main.HandleFunc("GET /api/v1/targets", a.handleTargets)
 	return rt
 }
@@ -200,13 +220,13 @@ func (a *Agent) Run(ctx context.Context) error {
 		return err
 	}
 	servers := a.routes().Servers(a.cfg.Server.HTTPListen, a.adminListen, func(addr string, h http.Handler) *http.Server {
-		return &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+		return &http.Server{Addr: addr, Handler: a.guard(h), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	})
 	errCh := make(chan error, len(servers))
 	for _, srv := range servers {
 		go func() {
 			a.log.Info("agent listening", "addr", srv.Addr)
-			if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			if err := a.access.ListenAndServe(srv); err != nil {
 				errCh <- err
 			}
 		}()

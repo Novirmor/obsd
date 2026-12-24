@@ -1,0 +1,17 @@
+# Overlay for the --secure variant: TLS and tokens on both
+# nodes. Every route stays on the main port.
+x-secure: &secure
+  OBSD_TLS_CERT_FILE: /secure/tls.crt
+  OBSD_TLS_KEY_FILE: /secure/tls.key
+  OBSD_TLS_CA_FILE: /secure/tls.crt
+  OBSD_READ_TOKEN_FILE: /secure/read
+  OBSD_WRITE_TOKEN_FILE: /secure/write
+  OBSD_ADMIN_TOKEN_FILE: /secure/admin
+
+services:
+  ingester:
+    environment: *secure
+    volumes: ["${OBS_E2E_SECURE_DIR:?set the directory of certificates and tokens}:/secure:ro"]
+  querier:
+    environment: {<<: *secure, OBSD_INGESTER_URLS: "https://ingester:9090"}
+    volumes: ["${OBS_E2E_SECURE_DIR:?set the directory of certificates and tokens}:/secure:ro"]

@@ -23,6 +23,7 @@ import (
 	"github.com/prometheus/prometheus/storage/remote"
 	tsdbagent "github.com/prometheus/prometheus/tsdb/agent"
 
+	"github.com/novirmor/obsd/internal/access"
 	"github.com/novirmor/obsd/internal/adminport"
 	"github.com/novirmor/obsd/internal/config"
 )
@@ -53,6 +54,7 @@ type Standalone struct {
 	log         *slog.Logger
 	reg         *prometheus.Registry
 	adminListen string // OBSD_ADMIN_LISTEN
+	access      *access.Access
 	rs          *remote.Storage
 	db          *tsdbagent.DB
 	runner      *Runner
@@ -84,8 +86,13 @@ func NewStandalone(cfg *config.Config, log *slog.Logger) (*Standalone, error) {
 	if err != nil {
 		return nil, err
 	}
+	acc, err := access.FromEnv(cfg, log)
+	if err != nil {
+		return nil, err
+	}
 	reg := prometheus.NewRegistry()
-	queryFn := RemoteQueryFunc(queryURL, tenant, cfg.Auth.TenantHeader, nil)
+	queryFn := RemoteQueryFunc(queryURL, tenant, cfg.Auth.TenantHeader,
+		acc.Client(http.DefaultTransport.(*http.Transport).Clone(), access.Read, 30*time.Second))
 
 	walDir := resolveRuleWALDir(cfg)
 	if err := os.MkdirAll(walDir, 0o750); err != nil {
@@ -120,6 +127,7 @@ func NewStandalone(cfg *config.Config, log *slog.Logger) (*Standalone, error) {
 	return &Standalone{
 		cfg:         cfg,
 		adminListen: adminListen,
+		access:      acc,
 		log:         log,
 		reg:         reg,
 		rs:          rs,
@@ -158,7 +166,21 @@ func (s *Standalone) Reload() error {
 
 // Handler serves the main listener's routes: all of them without an admin
 // listener.
-func (s *Standalone) Handler() http.Handler { return s.routes().Main }
+func (s *Standalone) Handler() http.Handler {
+	return s.guard(s.routes().Main)
+}
+
+// guard asks for the tokens of the ruler's routes.
+func (s *Standalone) guard(h http.Handler) http.Handler {
+	admin := http.NewServeMux()
+	s.registerAdmin(admin)
+	return s.access.Guard(access.Classifier(admin, http.NewServeMux()), h)
+}
+
+func (s *Standalone) registerAdmin(mux *http.ServeMux) {
+	mux.HandleFunc("POST /-/reload", s.handleReload)
+	mux.Handle("GET /metrics", promhttp.HandlerFor(s.reg, promhttp.HandlerOpts{}))
+}
 
 // routes registers the ruler's HTTP routes. OBSD_ADMIN_LISTEN moves
 // /-/reload and /metrics to a listener of their own.
@@ -169,8 +191,7 @@ func (s *Standalone) routes() adminport.Routes {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok\n"))
 	})
-	rt.Admin.HandleFunc("POST /-/reload", s.handleReload)
-	rt.Admin.Handle("GET /metrics", promhttp.HandlerFor(s.reg, promhttp.HandlerOpts{}))
+	s.registerAdmin(rt.Admin)
 	rt.Main.HandleFunc("GET /api/v1/rules", func(w http.ResponseWriter, r *http.Request) {
 		writeSuccessJSON(w, s.runner.RulesSnapshot(r.URL.Query().Get("type")))
 	})
@@ -215,13 +236,13 @@ func (s *Standalone) Run(ctx context.Context) error {
 		return err
 	}
 	servers := s.routes().Servers(s.cfg.Server.HTTPListen, s.adminListen, func(addr string, h http.Handler) *http.Server {
-		return &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+		return &http.Server{Addr: addr, Handler: s.guard(h), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	})
 	errCh := make(chan error, len(servers))
 	for _, srv := range servers {
 		go func() {
 			s.log.Info("ruler listening", "addr", srv.Addr)
-			if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			if err := s.access.ListenAndServe(srv); err != nil {
 				errCh <- err
 			}
 		}()
