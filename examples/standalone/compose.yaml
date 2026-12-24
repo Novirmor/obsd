@@ -16,6 +16,7 @@ services:
     restart: unless-stopped
     mem_limit: 1g
     environment:
+      OBSD_SPAN_METRICS: "on" # request counts for the Grafana dashboards
       OBSD_BACKUP_DIR: /data/backups # POST /api/v1/admin/backup, see docs/backup.md
     ports: ["9090:9090", "4317:4317", "4318:4318"]
     volumes:
@@ -30,7 +31,10 @@ services:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
       GF_AUTH_DISABLE_LOGIN_FORM: "true"
-    volumes: [../grafana/datasources.yaml:/etc/grafana/provisioning/datasources/obsd.yaml:ro]
+    volumes:
+      - ../grafana/datasources.yaml:/etc/grafana/provisioning/datasources/obsd.yaml:ro
+      - ../grafana/dashboards.yaml:/etc/grafana/provisioning/dashboards/obsd.yaml:ro
+      - ../grafana/dashboards:/var/lib/grafana/dashboards:ro
     depends_on: {obsd: {condition: service_healthy}}
 
 volumes:

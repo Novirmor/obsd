@@ -52,8 +52,12 @@ datasources:
         datasourceUid: obsd-prom
         spanStartTimeShift: "-10m"
         spanEndTimeShift: "10m"
+        # Span metrics: OBSD_SPAN_METRICS=on. Grafana has no variable for the
+        # service of a Jaeger span, so the queries split by service instead.
         queries:
-          - name: Request rate
-            query: 'sum(rate(http_server_requests_total[1m]))'
+          - name: Requests per second
+            query: 'sum by (service_name) (rate(traces_span_metrics_calls_total{span_name="$${__span.name}"}[5m]))'
+          - name: p95 duration (ms)
+            query: 'histogram_quantile(0.95, sum by (service_name, le) (rate(traces_span_metrics_duration_milliseconds_bucket{span_name="$${__span.name}"}[5m])))'
     secureJsonData:
       httpHeaderValue1: default

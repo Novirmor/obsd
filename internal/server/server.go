@@ -68,8 +68,8 @@ type Server struct {
 	queryCancelled atomic.Int64
 
 	httpReadTimeout time.Duration // OBSD_HTTP_READ_TIMEOUT
-	backupDir       string        // OBSD_BACKUP_DIR; empty: no backup endpoint
-	adminListen     string        // OBSD_ADMIN_LISTEN; empty: the main listener serves every route
+	backups         backups
+	adminListen     string // OBSD_ADMIN_LISTEN; empty: the main listener serves every route
 	access          *access.Access
 }
 
@@ -97,7 +97,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	if err != nil {
 		return nil, err
 	}
-	backupDir, err := backupDirFromEnv(cfg)
+	bk, err := backupsFromEnv(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +118,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, log: log, Store: st, tenants: tenant.NewResolver(cfg.Auth), httpReadTimeout: readTimeout, backupDir: backupDir, adminListen: adminListen, access: acc}
+	s := &Server{cfg: cfg, log: log, Store: st, tenants: tenant.NewResolver(cfg.Auth), httpReadTimeout: readTimeout, backups: bk, adminListen: adminListen, access: acc}
 	qn := cfg.Query.MaxConcurrent
 	if qn <= 0 {
 		qn = 4
@@ -314,6 +314,7 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	s.backupMetrics(&p)
 	writeRuntimeMetrics(&p.b)
 	s.writeDuckDBMemory(r.Context(), &p.b)
 	s.spanMetricsText(&p)
@@ -362,6 +363,9 @@ func (s *Server) Run(ctx context.Context) error {
 			})
 		}
 		g.Go(func() error { return s.flushLoop(gctx) })
+		if s.backups.interval > 0 {
+			g.Go(func() error { return s.backupLoop(gctx) })
+		}
 		if s.Ingest.SpanMetrics != nil {
 			g.Go(func() error {
 				s.Ingest.SpanMetrics.Run(gctx)

@@ -13,6 +13,25 @@ this repository, so the first start takes a few minutes; a
 
 Which one to choose: [architecture and recommended setups](../docs/architecture.md#recommended-setups).
 
+## Grafana dashboards
+
+Every stack here with Grafana loads the dashboards in
+[`grafana/dashboards/`](grafana/dashboards/), in the folder `obsd`:
+
+| Dashboard | Shows | Needs |
+|---|---|---|
+| `obsd: services` | requests, errors and durations per service and operation, error logs | `OBSD_SPAN_METRICS=on` |
+| `obsd: logs` | volume by level and service, lines filtered by service, level and text | |
+| `obsd: traces` | the traces of one service, by duration and tags | `OBSD_SPAN_METRICS=on` for the service list |
+| `obsd: health` | ingest, flushes, queries, backups and memory of obsd itself | obsd scraped for `/metrics`, as in [`all-in-one/`](all-in-one/) |
+
+A service leads to its logs and traces, a log line to its trace, and a span to
+its logs and to the metrics of its operation. The last two links are settings of
+the data sources, in [`grafana/datasources.yaml`](grafana/datasources.yaml).
+
+**In your own Grafana,** import the JSON files and choose the data sources at the
+top of each dashboard. Tested with Grafana 12.2.
+
 ## Prebuilt images
 
 Releases from 0.3.0 on publish `ghcr.io/novirmor/obsd` for `linux/amd64` and

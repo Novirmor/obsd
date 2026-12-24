@@ -67,8 +67,8 @@ func (s *Store) Backup(ctx context.Context, dir string, now time.Time) (info Bac
 	s.lakeFilesMu.Lock()
 	defer s.lakeFilesMu.Unlock()
 
-	final := filepath.Join(dir, "obsd-"+now.UTC().Format(backupTimeForm))
-	tmp := final + ".partial"
+	final := filepath.Join(dir, backupPrefix+now.UTC().Format(backupTimeForm))
+	tmp := final + backupPartial
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return info, err
 	}

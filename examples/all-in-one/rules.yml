@@ -11,3 +11,10 @@ groups:
           severity: critical
         annotations:
           summary: obsd hot buffer failed
+      - alert: ObsdBackupMissing
+        expr: time() - obsd_backup_last_success_timestamp_seconds > 26 * 3600
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: no obsd backup for more than 26 hours

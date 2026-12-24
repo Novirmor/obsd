@@ -255,7 +255,7 @@ func (ev *evaluator) scanRangeSamples(ra *RangeAgg, pl *Pipeline, pushed []*Line
 	keyLabels := map[string]model.Labels{}
 	lines := 0
 	var tooMany bool
-	err := ev.scan(ra.Log, pushed, fromNs, toNs, true, true, 50000, func(l *Line) bool {
+	err := ev.scan(ra.Log, pushed, fromNs, toNs, true, true, maxPage, func(l *Line) bool {
 		lines++
 		if lines > ev.e.opts.MaxMetricLines {
 			tooMany = true

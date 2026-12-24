@@ -94,6 +94,8 @@ span metrics connector:
 | `traces_span_metrics_calls_total` | counter |
 | `traces_span_metrics_duration_milliseconds` | classic histogram |
 
+Ready-made charts: the [Grafana dashboards](../examples/README.md#grafana-dashboards).
+
 Labels: `service_name`, `span_name`, `span_kind` (`SPAN_KIND_SERVER`, …),
 `status_code` (`STATUS_CODE_ERROR`, …) and `instance`. Example rules:
 [span-rules.yml](../examples/ruler/span-rules.yml).
@@ -223,6 +225,7 @@ time. The Docker images already contain them.
 | `obsd_hot_backlog_bytes`, `obsd_hot_backlog_max_bytes` | rotated data waiting for a lake commit, and the limit past which writes get 503 |
 | `obsd_hot_buffer_failed` | 1 once a hot buffer refuses writes until restart |
 | `obsd_flushes_total`, `obsd_flush_errors_total`, `obsd_flush_conflicts_total` | lake flushes, failed flushes, and commit conflicts retried in place |
+| `obsd_backup_last_success_timestamp_seconds`, `obsd_backups_total`, `obsd_backup_errors_total` | time of the newest complete [backup](backup.md) (0: none), backups completed and failed; only with `OBSD_BACKUP_DIR` |
 | `obsd_compactions_total`, `obsd_compaction_errors_total` | lake maintenance runs and failures |
 | `obsd_wal_replayed_rows_total`, `obsd_wal_torn_tail_bytes`, `obsd_wal_unclean_shutdown` | what WAL recovery found at startup, per signal |
 | `obsd_wal_takeovers_total`, `obsd_wal_takeover_rows_total` | orphan WAL takeover attempts by outcome (`ok`, `error`), and recovered rows per signal |

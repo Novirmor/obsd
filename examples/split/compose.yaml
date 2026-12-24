@@ -28,6 +28,7 @@ services:
       # The WAL stays local on the ingester-data volume. Multi-ingester HA
       # (per-replica OBSD_ADVERTISE_URL, OBSD_WAL_BACKEND=redis on a durable
       # Valkey) is in ../split-ha/.
+      OBSD_SPAN_METRICS: "on" # request counts for the Grafana dashboards
       OBSD_ADVERTISE_URL: http://ingester:9090
     ports: ["19090:9090", "14317:4317", "14318:4318"]
     volumes:
@@ -76,7 +77,10 @@ services:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
       GF_AUTH_DISABLE_LOGIN_FORM: "true"
-    volumes: [../grafana/datasources.yaml:/etc/grafana/provisioning/datasources/obsd.yaml:ro]
+    volumes:
+      - ../grafana/datasources.yaml:/etc/grafana/provisioning/datasources/obsd.yaml:ro
+      - ../grafana/dashboards.yaml:/etc/grafana/provisioning/dashboards/obsd.yaml:ro
+      - ../grafana/dashboards:/var/lib/grafana/dashboards:ro
     depends_on: {querier: {condition: service_healthy}}
 
 volumes:

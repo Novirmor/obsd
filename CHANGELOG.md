@@ -23,12 +23,23 @@ All notable changes to this project will be documented in this file.
   `OBSD_ADMIN_TOKEN_FILE` hold separate tokens, which can be tied to a tenant
   and replaced without a restart. Off by default. See
   [docs/configuration.md](docs/configuration.md#tokens).
+- **Automatic backups:** `OBSD_BACKUP_INTERVAL` writes backups on a schedule
+  and `OBSD_BACKUP_KEEP` limits how many stay.
+  `obsd_backup_last_success_timestamp_seconds` lets an alert tell when one is
+  missing. Off by default. See [docs/backup.md](docs/backup.md#automatic-backups).
+- **Grafana dashboards** for services, logs, traces and obsd itself, with links
+  between the signals. The example stacks load them and turn span metrics on.
+  See [examples](examples/README.md#grafana-dashboards).
 - **Helm chart:** `deploy/helm/obsd` installs obsd on Kubernetes in standalone
   or split mode, with TLS and tokens from Secrets. See
   [docs/helm.md](docs/helm.md). `examples/smoke.sh` accepts tokens through
   `READ_TOKEN` and `WRITE_TOKEN`.
 
 ### Performance
+- **Log queries with a filter after a parser** (`| json | status="500"`) find
+  rare lines faster: each page starts at the time of the last line read instead
+  of skipping all lines before it, and pages grow. One line among 300,000 takes
+  0.9 s instead of 3.8 s (Go benchmark, 2 balanced passes on a workstation).
 - **Read queries load the DuckLake catalog once:** each query now runs in one transaction, instead of loading the catalog state to prepare and again to execute. Dashboard panels over 20 small files take about 4 to 7% less time (workstation, 8 alternating runs per build, medians: log count 16.0 → 14.9 ms, traces by service 23.8 → 22.3 ms, by span tag 24.1 → 23.0 ms). Under a fixed ingest rate (`task perf:steady`, 4 passes) the dashboard median goes from 23.5 to 22.7 ms and the p95 from 35.8 to 34.6 ms, better in every pass.
 - **Faster metric flushes:** a flush sorts by one precomputed series rank
   instead of tenant and metric name text, in the same row order. With both

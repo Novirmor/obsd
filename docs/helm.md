@@ -111,10 +111,14 @@ tls: {existingSecret: obsd-tls, privateCA: true}
   with a NetworkPolicy.
 - **Metrics:** the pods carry `prometheus.io/scrape`, `port` and `scheme`
   annotations. With tokens on, the scraper needs a read token without a tenant.
+- **Dashboards:** import the [Grafana dashboards](../examples/README.md#grafana-dashboards).
 - **Shutdown** gets up to 120 seconds, for open requests and the last flush.
 - **Uninstalling** keeps the volumes. Delete the PersistentVolumeClaims to
   delete the data.
-- **Backups:** see [backup and restore](backup.md).
+- **Backups** in standalone mode: set `OBSD_BACKUP_DIR` and
+  `OBSD_BACKUP_INTERVAL` in `extraEnv`, best with a second volume from
+  `extraVolumes`. Split mode uses the tools of Postgres and S3. See
+  [backup and restore](backup.md).
 
 ## Testing the chart
 

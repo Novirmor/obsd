@@ -29,9 +29,35 @@ deleted.
   filesystem obsd copies the files.
 - **Do not change files inside a backup,** because of those links. Deleting a
   whole backup is safe.
-- **Schedule and expire backups yourself,** for example from cron. obsd does
-  not delete old ones, and they keep the space of data that retention has
-  removed from the lake.
+- **Old backups take space:** they keep the files of data that compaction and
+  retention have removed from the lake. obsd deletes only
+  [scheduled ones](#automatic-backups).
+
+### Automatic backups
+
+```sh
+OBSD_BACKUP_DIR=/data/backups
+OBSD_BACKUP_INTERVAL=24h
+OBSD_BACKUP_KEEP=7
+```
+
+obsd writes a backup whenever the newest one in the directory is older than the
+interval, also right after a start. When it is complete, obsd deletes all but
+the newest `OBSD_BACKUP_KEEP` and what crashed backups left. A backup made on
+request counts as one of them; other files in the directory are left alone. A
+failed backup is tried again after 5 minutes and deletes nothing.
+
+**Raise an alert when a backup is missing.** The time comes from the directory,
+so it survives restarts. For a 24-hour interval:
+
+```yaml
+- alert: ObsdBackupMissing
+  expr: time() - obsd_backup_last_success_timestamp_seconds > 26 * 3600
+  for: 15m
+```
+
+A backup on the same disk does not survive the loss of that disk: mount another
+one at `OBSD_BACKUP_DIR`, or copy the backups away.
 
 ### Restore
 

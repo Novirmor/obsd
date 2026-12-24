@@ -105,7 +105,7 @@ func (s *Server) registerAdmin(mux *http.ServeMux) {
 			w.WriteHeader(http.StatusNoContent)
 		})
 	}
-	if s.backupDir != "" {
+	if s.backups.dir != "" {
 		mux.HandleFunc("POST /api/v1/admin/backup", s.serveBackup)
 	}
 }
