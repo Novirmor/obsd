@@ -72,7 +72,9 @@ the VPS measurements it needs, wait until the features above are done.
 
 - **Smooth mixed-dashboard tail latency under maximum-rate ingest** in both
   standalone and split modes. In standalone, queries compete with ingest for
-  CPU ([measurements](perf-0.3.0.md#3-where-mixed-dashboard-latency-comes-from)).
+  CPU ([measurements](perf-0.3.0.md#3-where-mixed-dashboard-latency-comes-from));
+  [`OBSD_QUERY_PRIORITY`](perf-0.4.0.md#step-6-query-priority) lowers the p95
+  there from 129 to 98 ms on a workstation. To confirm on a VPS.
 - **Close the remaining large-corpus metrics/traces ingest gap** to native
   Prometheus and Jaeger (obsd already leads on large-corpus queries and
   standalone log ingest).
