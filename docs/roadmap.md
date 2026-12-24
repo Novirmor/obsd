@@ -62,6 +62,8 @@ Developed, not released yet.
   links between the signals.
 - **[Automatic backups](backup.md#automatic-backups):** a schedule, removal of old copies, and a metric that
   can raise an alert when a backup is missing.
+- **Deep log pagination:** log scans continue from the time of the last line
+  instead of a growing `OFFSET`.
 
 ## Later: performance & scale
 
@@ -74,7 +76,6 @@ the VPS measurements it needs, wait until the features above are done.
 - **Close the remaining large-corpus metrics/traces ingest gap** to native
   Prometheus and Jaeger (obsd already leads on large-corpus queries and
   standalone log ingest).
-- **Deep log pagination** without `LIMIT/OFFSET`.
 
 ## Not planned right now
 
