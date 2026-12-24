@@ -113,11 +113,24 @@ Labels: `service_name`, `span_name`, `span_kind` (`SPAN_KIND_SERVER`, …),
 
 ## Operations endpoints
 
-> **Network exposure:** `/internal/v1/hot`, `/api/v1/admin/*`,
-> `/api/v1/status/lake`, and `/metrics` are served on the same HTTP
-> port (`:9090`) as query and ingest APIs without built-in
-> authentication. Restrict them at the network or reverse-proxy layer;
-> see [SECURITY.md](../SECURITY.md).
+### Admin listener
+
+`/internal/*`, `/api/v1/admin/*`, `/api/v1/status/lake`, `/metrics` and
+`/-/reload` have no authentication, and by default share the main HTTP port
+(`:9090`) with the query and ingest APIs. Set `OBSD_ADMIN_LISTEN` (for example
+`:9091`) to move them to a listener of their own. The main port then answers
+404 for them. Keep the admin port on a network that clients cannot reach; see
+[SECURITY.md](../SECURITY.md).
+
+- **`/ready`, `/-/ready` and `/-/healthy`** answer on both ports.
+- **Point the other nodes at the admin port:** `OBSD_INGESTER_URLS` on
+  queriers and `OBSD_ADVERTISE_URL` on ingesters. With the main port, queries
+  that need unflushed data fail. obsd logs a warning when an ingester
+  advertises its main port.
+- **Point Prometheus at the admin port** for `/metrics`.
+- The agent and the standalone ruler follow the same variable.
+
+### Endpoints
 
 | Endpoint | What |
 |---|---|

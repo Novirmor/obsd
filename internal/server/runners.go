@@ -73,15 +73,6 @@ func (s *Server) registerScraperAndRuler(mux *http.ServeMux, pa *prom.API) {
 			})
 		}
 	}
-	if s.Scraper != nil || s.Ruler != nil {
-		mux.HandleFunc("POST /-/reload", func(w http.ResponseWriter, _ *http.Request) {
-			if err := s.reloadRunners(); err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			w.WriteHeader(http.StatusOK)
-		})
-	}
 }
 
 func (s *Server) reloadRunners() error {

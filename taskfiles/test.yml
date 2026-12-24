@@ -80,7 +80,7 @@ tasks:
   unit:
     desc: "Unit layer: packages without store/Docker (fast feedback)"
     cmds:
-      - go test -tags duckdb_arrow ./internal/model/ ./internal/limits/ ./internal/config/ ./internal/envvar/ ./internal/sqlb/ ./internal/api/... ./cmd/obsd/ ./cmd/obsbench/ ./test/taskfile/
+      - go test -tags duckdb_arrow ./internal/model/ ./internal/limits/ ./internal/config/ ./internal/adminport/ ./internal/envvar/ ./internal/sqlb/ ./internal/api/... ./cmd/obsd/ ./cmd/obsbench/ ./test/taskfile/
 
   integration:
     desc: "Integration layer: in-process DuckDB suites (store, engines, server, upstream)"

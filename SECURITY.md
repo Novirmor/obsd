@@ -10,7 +10,7 @@ Do not open a public issue for unpatched security vulnerabilities. Include a des
 
 `obsd` is currently **experimental (0.x)** and does **not** implement built-in TLS or authentication. Run it only on a trusted private network or behind an authenticating TLS-terminating reverse proxy.
 
-In particular, the main HTTP listener (`:9090` by default) serves both client read/write APIs and operational/internal endpoints on the same port:
+By default, the main HTTP listener (`:9090`) serves both client read/write APIs and operational/internal endpoints on the same port:
 
 - `POST /internal/v1/hot`: split-mode internal hot-read endpoint (Arrow IPC)
 - `POST /api/v1/admin/flush`: triggers a hot-buffer flush
@@ -18,5 +18,9 @@ In particular, the main HTTP listener (`:9090` by default) serves both client re
 - `POST /api/v1/admin/backup`: writes a backup to `OBSD_BACKUP_DIR` (off by default); each call uses disk space
 - `GET /api/v1/status/lake`: returns lake table and buffer statistics
 - `GET /metrics`: exposes internal process and DuckDB metrics
+- `POST /internal/v1/ingest/*`: writes forwarded between ingesters
+- `POST /-/reload`: reloads the scrape and rule configuration
 
-If you expose `obsd` behind a reverse proxy, block or restrict `/internal/*`, `/api/v1/admin/*`, `/api/v1/status/lake`, and `/metrics` so untrusted clients cannot reach them.
+Set `OBSD_ADMIN_LISTEN` (for example `:9091`) to serve these endpoints only on a second port, and keep that port on a network clients cannot reach ([details](docs/configuration.md#admin-listener)). The port has no authentication either.
+
+Without the admin port, if you expose `obsd` behind a reverse proxy, block or restrict `/internal/*`, `/api/v1/admin/*`, `/api/v1/status/lake`, `/metrics`, and `/-/reload` so untrusted clients cannot reach them.
