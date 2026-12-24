@@ -4,15 +4,20 @@
 #
 #   ./smoke.sh                                             # standalone
 #   ./smoke.sh http://localhost:14318 http://localhost:19091   # split
+#
+# With tokens on, set READ_TOKEN and WRITE_TOKEN. For a private CA, set
+# CURL_CA_BUNDLE to its PEM file.
 set -euo pipefail
 OTLP=${1:-http://localhost:4318}
 READ=${2:-http://localhost:9090}
 now=$(date +%s%N)
 trace=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 span=${trace:0:16}
+write_auth=(${WRITE_TOKEN:+-H "Authorization: Bearer $WRITE_TOKEN"})
+read_auth=(${READ_TOKEN:+-H "Authorization: Bearer $READ_TOKEN"})
 res='"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"smoke"}}]}'
 post() {
-    curl -sf -o /dev/null -H 'Content-Type: application/json' --data "$2" "$OTLP/v1/$1" \
+    curl -sf -o /dev/null ${write_auth[@]+"${write_auth[@]}"} -H 'Content-Type: application/json' --data "$2" "$OTLP/v1/$1" \
         || { echo "FAIL: OTLP $1 write to $OTLP"; exit 1; }
 }
 post metrics "{\"resourceMetrics\":[{$res,\"scopeMetrics\":[{\"metrics\":[{\"name\":\"smoke_value\",\"gauge\":{\"dataPoints\":[{\"timeUnixNano\":\"$now\",\"asDouble\":42}]}}]}]}]}"
@@ -22,7 +27,7 @@ echo "wrote metric, log and span (trace $trace) to $OTLP"
 
 check() {  # name, url, expected substring
     for _ in $(seq 30); do
-        if curl -sfG "${@:4}" "$2" 2>/dev/null | grep -q "$3"; then echo "ok   $1"; return 0; fi
+        if curl -sfG ${read_auth[@]+"${read_auth[@]}"} "${@:4}" "$2" 2>/dev/null | grep -q "$3"; then echo "ok   $1"; return 0; fi
         sleep 1
     done
     echo "FAIL $1: '$3' not found at $2"; return 1

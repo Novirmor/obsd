@@ -21,6 +21,7 @@ repos:
       - id: end-of-file-fixer
       - id: check-yaml
         args: [--allow-multiple-documents, --unsafe]
+        exclude: ^deploy/helm/obsd/templates/
       - id: check-json
       - id: check-added-large-files
         args: [--maxkb=1024]
@@ -88,6 +89,13 @@ repos:
         entry: actionlint
         language: system
         files: ^\.github/workflows/
+        pass_filenames: false
+
+      - id: helm-chart
+        name: Helm chart (lint, render, versions)
+        entry: uv run --no-project python tools/checkchart.py
+        language: system
+        files: ^(deploy/helm/|tools/checkchart\.py|internal/server/server\.go)
         pass_filenames: false
 
       - id: doc-links

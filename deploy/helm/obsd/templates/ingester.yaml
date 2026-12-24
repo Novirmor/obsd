@@ -1,0 +1,15 @@
+{{- if eq .Values.mode "split" }}
+{{- $url := printf "%s://$(POD_NAME).%s:9091" (include "obsd.scheme" .) (include "obsd.ingesterDomain" .) }}
+{{- $env := list
+  (dict "name" "POD_NAME" "valueFrom" (dict "fieldRef" (dict "fieldPath" "metadata.name")))
+  (dict "name" "OBSD_ADVERTISE_URL" "value" $url)
+  (dict "name" "OBSD_WAL_DIR" "value" "/data/wal")
+  (dict "name" "OBSD_WAL_BACKEND" "value" (include "obsd.walBackend" .)) }}
+{{- with .Values.valkey.walAddress }}
+{{- $env = append $env (dict "name" "OBSD_WAL_REDIS_ADDR" "value" .) }}
+{{- end }}
+{{- $c := dict "root" . "component" "ingester" "name" (printf "%s-ingester" (include "obsd.fullname" .)) "roles" (list "ingest" "compact") "values" .Values.ingester "replicas" .Values.ingester.replicas "env" $env }}
+{{ include "obsd.service" $c }}
+---
+{{ include "obsd.stateful" $c }}
+{{- end }}

@@ -1,0 +1,113 @@
+# Values of the obsd chart. How to use them: docs/helm.md.
+
+# standalone: one process and one volume.
+# split: ingesters and queriers over Postgres, S3 and Valkey that you supply.
+mode: standalone
+
+image:
+  repository: ghcr.io/novirmor/obsd
+  # Empty: the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# The obsd config file (docs/configuration.md). The chart sets the listeners,
+# the catalog, the data paths and s3 itself. No secrets here: this goes into a
+# ConfigMap.
+config:
+  preset: small
+  query:
+    duckdb: {memory_limit: 1GB}
+
+# Object storage. Required in split mode. In standalone mode an empty bucket
+# keeps the Parquet files on the volume.
+s3:
+  bucket: ""
+  endpoint: ""
+  region: us-east-1
+  prefix: lake
+  useSSL: true
+  urlStyle: path
+  createBucket: false
+  # Secret with the keys access-key and secret-key.
+  existingSecret: ""
+
+# DuckLake catalog in split mode: a Secret with the key dsn, such as
+# "host=postgres dbname=ducklake user=ducklake password=...".
+postgres:
+  existingSecret: ""
+
+# Valkey (Redis-compatible) host:port in split mode. Needed for more than one
+# ingester; without it queriers run no results cache. obsd connects without a
+# password or TLS, so keep it on a private network.
+valkey:
+  address: ""
+  # Separate Valkey for the shared write-ahead log. Empty: valkey.address.
+  walAddress: ""
+
+tls:
+  # Secret of type kubernetes.io/tls (tls.crt, tls.key), such as one from
+  # cert-manager. Set, it turns on TLS on every listener.
+  existingSecret: ""
+  # The Secret also has ca.crt, a private CA that the nodes must trust.
+  privateCA: false
+
+tokens:
+  # Secret with the keys read, write and admin: files of bearer tokens. Set, it
+  # makes every route except the health checks need a token.
+  existingSecret: ""
+
+standalone:
+  # Add scrape or rule here, and their files through extraEnv and extraVolumes.
+  roles: [ingest, query, compact]
+  persistence: {size: 20Gi, storageClass: ""}
+  resources:
+    requests: {cpu: 250m, memory: 1Gi}
+    limits: {memory: 2Gi}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+ingester:
+  replicas: 1
+  # redis: shared log in Valkey, so another ingester takes over the unflushed
+  # data of a lost one. local: log on the ingester's own volume. Empty: redis
+  # with more than one replica, else local.
+  walBackend: ""
+  persistence: {size: 10Gi, storageClass: ""}
+  resources:
+    requests: {cpu: 250m, memory: 1Gi}
+    limits: {memory: 2Gi}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+querier:
+  replicas: 1
+  # Scratch space for queries that do not fit in memory.
+  spillSize: 10Gi
+  resources:
+    requests: {cpu: 250m, memory: 1Gi}
+    limits: {memory: 2Gi}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+service:
+  type: ClusterIP
+  annotations: {}
+
+serviceAccount:
+  # Empty: the namespace's default account. The token is mounted only with
+  # automountToken, which kubernetes_sd scraping needs.
+  name: ""
+  automountToken: false
+
+podAnnotations: {}
+podLabels: {}
+
+# Added to every obsd container: OBSD_* variables (docs/environment.md), files
+# for scraping and rules.
+extraEnv: []
+extraVolumes: []
+extraVolumeMounts: []

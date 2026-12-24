@@ -1,0 +1,6 @@
+{{- if eq .Values.mode "standalone" }}
+{{- $c := dict "root" . "component" "standalone" "name" (include "obsd.fullname" .) "roles" .Values.standalone.roles "values" .Values.standalone "replicas" 1 "env" list }}
+{{ include "obsd.service" $c }}
+---
+{{ include "obsd.stateful" $c }}
+{{- end }}

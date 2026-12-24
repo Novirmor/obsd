@@ -33,6 +33,11 @@ trivy = "0.74.0"
 # before they reach GitHub.
 "aqua:rhysd/actionlint" = "1.7.12"
 
+# --- Helm chart (deploy/helm): lint in L1, kind cluster in test:helm -------
+helm = "4.3.2"
+kind = "0.33.0"
+kubectl = "1.37.2"
+
 # --- Python tooling (tools/, test/perf/, test/e2e/) ------------------------
 uv = "0.13.9"
 ruff = "0.17.4"

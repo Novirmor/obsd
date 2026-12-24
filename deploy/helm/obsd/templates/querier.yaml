@@ -1,0 +1,19 @@
+{{- if eq .Values.mode "split" }}
+{{- $env := list (dict "name" "OBSD_INGESTER_URLS" "value" (include "obsd.ingesterURLs" .)) }}
+{{- $c := dict "root" . "component" "querier" "name" (printf "%s-querier" (include "obsd.fullname" .)) "roles" (list "query") "values" .Values.querier "env" $env }}
+{{ include "obsd.service" $c }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $c.name }}
+  labels:
+    {{- include "obsd.labels" $c | nindent 4 }}
+spec:
+  replicas: {{ .Values.querier.replicas }}
+  selector:
+    matchLabels:
+      {{- include "obsd.selector" $c | nindent 6 }}
+  template:
+    {{- include "obsd.pod" $c | nindent 4 }}
+{{- end }}

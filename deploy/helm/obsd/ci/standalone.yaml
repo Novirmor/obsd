@@ -1,0 +1,5 @@
+# Defaults, small enough for a laptop. Used by tools/checkchart.py and test:helm.
+standalone:
+  persistence: {size: 1Gi}
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}

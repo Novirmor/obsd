@@ -59,7 +59,7 @@ Individual building-block tasks:
 | All in-process | `task test:all` | as above | All three in-process layers together (`unit` + `integration` + `py`) |
 | Smoke | `task test:smoke` | Go + cgo | Builds `obsd` and runs `examples/smoke.sh` against a temporary standalone instance (no Docker) |
 | Image smoke | `test/image-smoke.sh IMAGE` | Docker | Checks the version, the license files and `examples/smoke.sh` in a standalone container. `.github/workflows/image.yml` runs it on amd64 and arm64 when a pull request touches the image, and before a release tag publishes to GHCR |
-| Black-box e2e | `task test:e2e`, `test:e2e-split`, `test:e2e-redis` | Docker | The containerized stacks |
+| Black-box e2e | `task test:e2e`, `test:e2e-split`, `test:e2e-redis`, `test:helm` | Docker | The containerized stacks, and the Helm chart on kind |
 | Perf smoke | `task test:perf-smoke` | Go + cgo | Compiles and runs the hot-path Go benchmarks with fixed iterations, so they cannot bit-rot |
 | Reports | `task perf:report RUN=bench/... [PROFILE=full\|short]` | `typst` for PDF | Renders `report.md` and `report.pdf` from a completed L4 or L5 run |
 | Complexity | `task complexity` | `golangci-lint`, `ruff` | Checks cyclomatic and cognitive complexity (`gocyclo`, `gocognit <= 30`; `ruff C901 <= 15`) |
@@ -95,6 +95,8 @@ task test:correctness  # upstream Jaeger/Loki/OTLP cases + the full PromQL suite
 
 How the suites run:
 - **Fixture provenance:** [SOURCES.md](../test/upstream/testdata/SOURCES.md).
+- **Helm:** `task test:helm` installs the [chart](helm.md#testing-the-chart) in
+  both modes on a throwaway kind cluster.
 - **e2e tasks:**
   - Each starts its own compose project on separate ports, so it can run
     next to `task dev:up`, and tears it down afterwards.

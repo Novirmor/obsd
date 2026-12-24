@@ -245,7 +245,7 @@ internal/model           label sets, series ids
 tools/                   L1 helpers: link check, docs-vs-code check
 taskfiles/               modular Taskfile groups (test, dev, perf, vps, security)
 examples/                runnable standalone, all-in-one, split, split-ha, agent & ruler stacks; smoke test
-deploy/                  compose files for the demo, e2e, compare and bench stacks; Grafana + Perses provisioning
+deploy/                  Helm chart; compose files for the demo, e2e, compare and bench stacks; Grafana + Perses provisioning
 test/                    e2e (incl. HA & RW 2.0), upstream fixtures, PromQL compliance, perf & flamegraph harness (`flamegraph.py`, `analyze.py`)
 docs/                    documentation, architecture diagrams and guides
 .github/workflows/       GitHub Actions CI: one job each for L1, L2, L3
