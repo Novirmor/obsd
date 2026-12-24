@@ -14,8 +14,7 @@ Every setting is described in
 [`values.yaml`](../deploy/helm/obsd/values.yaml).
 
 The chart needs obsd 0.4.0 or later, because it uses the
-[admin listener](configuration.md#admin-listener). Before that release, build
-an image and set `image.repository` and `image.tag`.
+[admin listener](configuration.md#admin-listener).
 
 ## Standalone
 

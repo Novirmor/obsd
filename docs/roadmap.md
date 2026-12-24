@@ -1,10 +1,29 @@
 # Roadmap
 
-obsd is **0.x experimental software** (`v0.3.0`, 2026-12-23). The documented
+obsd is **0.x experimental software** (`v0.4.0`, 2026-12-24). The documented
 contracts (lake schema, WAL layout, HTTP API surface) may still change between
 minor versions, and there is no support commitment.
 
-## Current release (`v0.3.0`)
+## Current release (`v0.4.0`)
+
+The new server features are off by default. Plan and acceptance criteria for
+the first three: [v0.4.0-plan.md](v0.4.0-plan.md).
+
+- **Span metrics:** request counts, errors and durations per service from
+  ingested traces, queryable with PromQL and usable in ruler alerts.
+- **Access control:** a separate admin listener, TLS, and tokens for writes,
+  reads and traffic between nodes.
+- **Helm chart** for standalone and split.
+- **[Grafana dashboards](../examples/README.md#grafana-dashboards)** for services, logs, traces and obsd itself, with
+  links between the signals.
+- **[Automatic backups](backup.md#automatic-backups):** a schedule, removal of old copies, and a metric that
+  can raise an alert when a backup is missing.
+- **Deep log pagination:** log scans continue from the time of the last line
+  instead of a growing `OFFSET`.
+- **Faster queries under ingest and a smaller local WAL**
+  ([perf-0.4.0.md](perf-0.4.0.md#round-results)).
+
+## Previous release (`v0.3.0`)
 
 - **Prebuilt container images** on GHCR for `linux/amd64` and `linux/arm64`.
 - **Backup and restore:** online backups of standalone lakes and a tested
@@ -43,32 +62,10 @@ minor versions, and there is no support commitment.
   `query` scaling, local WAL crash recovery, write backpressure, and L1–L5
   verification.
 
-## Next (`v0.4.0`): span metrics and secure deployment
-
-Developed, not released yet.
-Details and acceptance criteria: [v0.4.0-plan.md](v0.4.0-plan.md).
-
-- **Span metrics:** request counts, errors and durations per service from
-  ingested traces, queryable with PromQL and usable in ruler alerts.
-- **Access control:** a separate admin listener, TLS, and tokens for writes,
-  reads and traffic between nodes.
-- **Helm chart** for standalone and split.
-
-## Then (`v0.5.0`): easier operation
-
-Developed, not released yet.
-
-- **[Grafana dashboards](../examples/README.md#grafana-dashboards)** for services, logs, traces and obsd itself, with
-  links between the signals.
-- **[Automatic backups](backup.md#automatic-backups):** a schedule, removal of old copies, and a metric that
-  can raise an alert when a backup is missing.
-- **Deep log pagination:** log scans continue from the time of the last line
-  instead of a growing `OFFSET`.
-
 ## Later: performance & scale
 
 A first round is done ([results](perf-0.4.0.md#round-results)); the rest, and
-the VPS measurements it needs, wait until the features above are done.
+the VPS measurements it needs, are open.
 
 - **Smooth mixed-dashboard tail latency under maximum-rate ingest** in both
   standalone and split modes. In standalone, queries compete with ingest for
