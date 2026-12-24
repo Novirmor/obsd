@@ -45,6 +45,7 @@ minor versions, and there is no support commitment.
 
 ## Next (`v0.4.0`): span metrics and secure deployment
 
+Developed, not released yet.
 Details and acceptance criteria: [v0.4.0-plan.md](v0.4.0-plan.md).
 
 - **Span metrics:** request counts, errors and durations per service from
@@ -55,9 +56,11 @@ Details and acceptance criteria: [v0.4.0-plan.md](v0.4.0-plan.md).
 
 ## Then (`v0.5.0`): easier operation
 
-- **Grafana dashboards** for services, logs, traces and obsd itself, with
+Developed, not released yet.
+
+- **[Grafana dashboards](../examples/README.md#grafana-dashboards)** for services, logs, traces and obsd itself, with
   links between the signals.
-- **Automatic backups:** a schedule, removal of old copies, and a metric that
+- **[Automatic backups](backup.md#automatic-backups):** a schedule, removal of old copies, and a metric that
   can raise an alert when a backup is missing.
 
 ## Later: performance & scale

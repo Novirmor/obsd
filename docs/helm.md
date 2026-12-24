@@ -111,6 +111,7 @@ tls: {existingSecret: obsd-tls, privateCA: true}
   with a NetworkPolicy.
 - **Metrics:** the pods carry `prometheus.io/scrape`, `port` and `scheme`
   annotations. With tokens on, the scraper needs a read token without a tenant.
+- **Dashboards:** import the [Grafana dashboards](../examples/README.md#grafana-dashboards).
 - **Shutdown** gets up to 120 seconds, for open requests and the last flush.
 - **Uninstalling** keeps the volumes. Delete the PersistentVolumeClaims to
   delete the data.

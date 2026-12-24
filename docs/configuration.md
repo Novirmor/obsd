@@ -94,6 +94,8 @@ span metrics connector:
 | `traces_span_metrics_calls_total` | counter |
 | `traces_span_metrics_duration_milliseconds` | classic histogram |
 
+Ready-made charts: the [Grafana dashboards](../examples/README.md#grafana-dashboards).
+
 Labels: `service_name`, `span_name`, `span_kind` (`SPAN_KIND_SERVER`, …),
 `status_code` (`STATUS_CODE_ERROR`, …) and `instance`. Example rules:
 [span-rules.yml](../examples/ruler/span-rules.yml).

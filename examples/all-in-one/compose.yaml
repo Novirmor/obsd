@@ -27,6 +27,7 @@ services:
     ports: ["9090:9090", "4317:4317", "4318:4318"]
     environment:
       OBSD_RULE_EXTERNAL_URL: http://localhost:9090
+      OBSD_SPAN_METRICS: "on" # request counts for the Grafana dashboards
       OBSD_BACKUP_DIR: /data/backups # same volume: see docs/backup.md
       OBSD_BACKUP_INTERVAL: 24h
     volumes:
@@ -48,7 +49,10 @@ services:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
       GF_AUTH_DISABLE_LOGIN_FORM: "true"
-    volumes: [../grafana/datasources.yaml:/etc/grafana/provisioning/datasources/obsd.yaml:ro]
+    volumes:
+      - ../grafana/datasources.yaml:/etc/grafana/provisioning/datasources/obsd.yaml:ro
+      - ../grafana/dashboards.yaml:/etc/grafana/provisioning/dashboards/obsd.yaml:ro
+      - ../grafana/dashboards:/var/lib/grafana/dashboards:ro
     depends_on: {obsd: {condition: service_healthy}}
 
 volumes:

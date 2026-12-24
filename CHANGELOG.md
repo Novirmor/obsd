@@ -27,6 +27,9 @@ All notable changes to this project will be documented in this file.
   and `OBSD_BACKUP_KEEP` limits how many stay.
   `obsd_backup_last_success_timestamp_seconds` lets an alert tell when one is
   missing. Off by default. See [docs/backup.md](docs/backup.md#automatic-backups).
+- **Grafana dashboards** for services, logs, traces and obsd itself, with links
+  between the signals. The example stacks load them and turn span metrics on.
+  See [examples](examples/README.md#grafana-dashboards).
 - **Helm chart:** `deploy/helm/obsd` installs obsd on Kubernetes in standalone
   or split mode, with TLS and tokens from Secrets. See
   [docs/helm.md](docs/helm.md). `examples/smoke.sh` accepts tokens through
