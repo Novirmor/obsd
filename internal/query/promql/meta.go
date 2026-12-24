@@ -73,7 +73,7 @@ func (e *Engine) Series(ctx context.Context, tenant string, sets [][]*labels.Mat
 	err := e.withSnapshot(ctx, func(sn *store.Snapshot) error {
 		q := withLimit(sqlb.Fmt("SELECT map_keys(labels), map_values(labels) FROM (SELECT any_value(labels) AS labels FROM %s WHERE %s GROUP BY series_id) ORDER BY labels",
 			sn.From(store.MetricsSeries), seriesWhere(tenant, sets, start, end)), limit)
-		rows, err := e.st.DB.QueryContext(ctx, q.String())
+		rows, err := e.st.Query(ctx, q)
 		if err != nil {
 			return execErr(ctx, err)
 		}
@@ -95,7 +95,7 @@ func (e *Engine) Series(ctx context.Context, tenant string, sets [][]*labels.Mat
 }
 
 func (e *Engine) strings(ctx context.Context, q sqlb.SQL) ([]string, error) {
-	rows, err := e.st.DB.QueryContext(ctx, q.String())
+	rows, err := e.st.Query(ctx, q)
 	if err != nil {
 		return nil, execErr(ctx, err)
 	}
@@ -157,7 +157,7 @@ func (e *Engine) Metadata(ctx context.Context, tenant, metric string, limit int)
 		}
 		q := sqlb.Fmt("SELECT DISTINCT metric_name, coalesce(type,''), coalesce(help,''), coalesce(unit,'') FROM %s WHERE %s ORDER BY 1",
 			sn.From(store.MetricsMetadata), cond)
-		rows, err := e.st.DB.QueryContext(ctx, q.String())
+		rows, err := e.st.Query(ctx, q)
 		if err != nil {
 			return execErr(ctx, err)
 		}

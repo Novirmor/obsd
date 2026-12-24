@@ -23,6 +23,10 @@ scoreboard ([`l5`](../l5/SKILL.md), run by a person).
 3. **Run** `task perf:ab BASE=obsd:ab-base NEW=obsd:ab-new NAME=<round>`
    (6 passes, results cache off; `PASSES=N` for more). Done when
    `bench/ab/<round>/summary.tsv` exists.
+   For a change to queries or to ingest CPU cost, also run `task perf:steady
+   -- bench/steady/<round> base=obsd:ab-base new=obsd:ab-new`: a fixed
+   ingest rate, about 450 queries per pass and the CPU used. Passes of one
+   build differ by about 3% there (2026-12-23), so it shows changes the mix hides.
 4. **Judge every pass**, then the medians. A change that wins on the
    median but loses in one or more passes is not a win yet: split-mode
    regressions in particular show up in single passes. Done when each

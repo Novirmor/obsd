@@ -22,6 +22,16 @@ import (
 // written. The number of rejected histogram samples is returned so the caller
 // can add it to the rejected counter.
 func DecodeRemoteWrite(r *http.Request, maxBytes int64) (series []Series, meta []Metadata, size, rejected int, err error) {
+	return decodeRemoteWrite(r, maxBytes, nil)
+}
+
+// DecodeRemoteWrite is the package function with the cache of known series:
+// their Labels are nil, see Series.
+func (s *Service) DecodeRemoteWrite(r *http.Request) (series []Series, meta []Metadata, size, rejected int, err error) {
+	return decodeRemoteWrite(r, s.MaxBody, s.series)
+}
+
+func decodeRemoteWrite(r *http.Request, maxBytes int64, cache *seriesCache) (series []Series, meta []Metadata, size, rejected int, err error) {
 	rawBuf := getRawBuf(r.ContentLength)
 	defer putRawBuf(rawBuf)
 	if _, err := io.Copy(rawBuf, io.LimitReader(r.Body, maxBytes+1)); err != nil {
@@ -48,7 +58,7 @@ func DecodeRemoteWrite(r *http.Request, maxBytes int64) (series []Series, meta [
 	if IsRemoteWriteV2(r) {
 		return decodeRemoteWriteV2(buf, len(raw))
 	}
-	return decodeRemoteWriteV1(buf, len(raw))
+	return decodeRemoteWriteV1(buf, len(raw), cache)
 }
 
 func spansOf(in []histogram.Span) []store.HistogramSpan {

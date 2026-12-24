@@ -22,13 +22,11 @@ package store
 
 import (
 	"crypto/rand"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"hash/crc32"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -441,15 +439,9 @@ func (w *walWriter) write(payloads [][]byte) error {
 		w.fail(err)
 		return err
 	}
-	need := 0
+	rec := w.buf[:0]
 	for _, p := range payloads {
-		need += 8 + len(p)
-	}
-	rec := slices.Grow(w.buf[:0], need)
-	for _, p := range payloads {
-		rec = binary.LittleEndian.AppendUint32(rec, uint32(len(p)))
-		rec = binary.LittleEndian.AppendUint32(rec, crc32.Checksum(p, castagnoli))
-		rec = append(rec, p...)
+		rec = appendWALFrame(rec, p)
 	}
 	w.buf = rec
 	_, err := w.f.WriteAt(rec, w.off)

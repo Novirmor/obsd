@@ -46,6 +46,11 @@ func FuzzRemoteWrite(f *testing.F) {
 		for _, s := range series {
 			_ = s.Labels.Normalize().Hash()
 		}
+		if compress {
+			if raw, err := snappy.Decode(nil, body); err == nil {
+				requireSameDecode(t, raw, newSeriesCache(100))
+			}
+		}
 	})
 }
 

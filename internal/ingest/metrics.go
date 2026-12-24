@@ -44,6 +44,11 @@ type Series struct {
 	Labels     model.Labels
 	Samples    []Sample
 	Histograms []HistogramSample
+
+	// Set for a series the remote-write decoder found in its cache; Labels is
+	// then nil and decodeKnownLabels returns them.
+	known     cachedSeries
+	rawLabels []byte
 }
 
 type Metadata struct {
@@ -84,12 +89,17 @@ type seriesKey struct {
 	id     uint64
 }
 
-func NewMetricsWriter(st *store.Store, lim *limits.Limiter, cacheEntries int, stats *Stats) *MetricsWriter {
-	if cacheEntries <= 0 {
-		cacheEntries = 100000
+// seriesCacheEntries applies the default of ingest.series_cache_entries.
+func seriesCacheEntries(n int) int {
+	if n <= 0 {
+		return 100000
 	}
+	return n
+}
+
+func NewMetricsWriter(st *store.Store, lim *limits.Limiter, cacheEntries int, stats *Stats) *MetricsWriter {
 	return &MetricsWriter{
-		st: st, lim: lim, cacheMax: cacheEntries, Stats: stats,
+		st: st, lim: lim, cacheMax: seriesCacheEntries(cacheEntries), Stats: stats,
 		known: map[seriesKey]struct{}{}, perT: map[string]int{}, meta: map[string]struct{}{},
 	}
 }
@@ -273,14 +283,8 @@ func (w *MetricsWriter) Write(tenant string, series []Series, meta []Metadata) (
 	for i := range series {
 		s := &series[i]
 		total += len(s.Samples)
-		ls := s.Labels.Normalize()
-		name := ls.Get(model.MetricName)
-		n := len(s.Samples) + len(s.Histograms)
-		var id uint64
-		if name != "" && n > 0 {
-			id = ls.Hash()
-		}
-		prep = append(prep, preparedSeries{name: name, id: id, ls: ls, n: n})
+		id, name, ls := s.identity()
+		prep = append(prep, preparedSeries{name: name, id: id, ls: ls, n: len(s.Samples) + len(s.Histograms)})
 	}
 	*prepPtr = prep
 
@@ -316,6 +320,9 @@ func (w *MetricsWriter) Write(tenant string, series []Series, meta []Metadata) (
 			// Before the rows are visible: a query must route to the
 			// Prometheus engine as soon as it can see a histogram sample.
 			w.st.NoteHistogramMetric(tenant, ps.name)
+		}
+		if nd > 0 && ps.ls == nil {
+			ps.ls = s.decodeKnownLabels()
 		}
 		w.recordSeriesDays(&b, &added, tenant, ps.name, ps.id, ps.ls, days, nd, extra)
 		appendSeriesPoints(&b, tenant, ps.id, s)

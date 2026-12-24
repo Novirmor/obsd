@@ -4,6 +4,28 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Performance
+- **Read queries load the DuckLake catalog once:** each query now runs in one transaction, instead of loading the catalog state to prepare and again to execute. Dashboard panels over 20 small files take about 4 to 7% less time (workstation, 8 alternating runs per build, medians: log count 16.0 → 14.9 ms, traces by service 23.8 → 22.3 ms, by span tag 24.1 → 23.0 ms). Under a fixed ingest rate (`task perf:steady`, 4 passes) the dashboard median goes from 23.5 to 22.7 ms and the p95 from 35.8 to 34.6 ms, better in every pass.
+- **Faster metric flushes:** a flush sorts by one precomputed series rank
+  instead of tenant and metric name text, in the same row order. With both
+  CPUs full (4 passes) the dashboard median goes from 90 to 81 ms and the p95
+  from 185 to 153 ms, better in every pass.
+- **Known series are decoded once:** remote-write senders repeat the same
+  label bytes in every request, and obsd now finds the series id by a hash of
+  those bytes. Decoding 500 known series takes 90 µs instead of 235 µs. With
+  both CPUs full (4 passes) the dashboard median goes from 85 to 78 ms and the
+  p95 from 178 to 157 ms, better in every pass.
+- **Smaller local WAL:** records are S2-compressed, as the shared Valkey WAL
+  already was. The WAL format is now version 3. Under the fixed ingest rate
+  the disk writes 239 MB instead of 344 MB in 20 s, with the same latency and
+  crash recovery time. Segments of older versions still replay. **An older
+  obsd cannot read version 3 segments:** before going back to an older
+  version, stop obsd cleanly, so that no segment is left.
+- **Log and trace queries read fewer columns:** the hot buffer and the lake
+  return only the columns a query uses. At the fixed rate (4 passes) log
+  counts take about 7% less time and trace searches by service about 6%,
+  better in every pass; other panels do not change.
+
 ## [0.3.0] - 2026-12-23
 
 Prebuilt images, backups and faster log label queries. The lake schema, the WAL format and the YAML configuration do not change.

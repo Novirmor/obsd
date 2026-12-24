@@ -95,13 +95,13 @@ func (s stringInterner) get(b []byte) string {
 	return v
 }
 
-func decodeRemoteWriteV1(buf []byte, size int) (series []Series, meta []Metadata, outSize, rejected int, err error) {
+func decodeRemoteWriteV1(buf []byte, size int, cache *seriesCache) (series []Series, meta []Metadata, outSize, rejected int, err error) {
 	intern := getInterner()
 	defer intern.release()
 
 	estSeries := max(len(buf)/160, 16)
 	series = make([]Series, 0, estSeries)
-	labelArena := make([]model.Label, 0, estSeries*8)
+	var labelArena []model.Label // allocated for the first series that is not cached
 	sampleArena := make([]Sample, 0, estSeries)
 
 	var (
@@ -110,6 +110,9 @@ func decodeRemoteWriteV1(buf []byte, size int) (series []Series, meta []Metadata
 		hp        prompb.Histogram
 		mm        prompb.MetricMetadata
 	)
+
+	known := cache.begin(len(buf))
+	defer known.done()
 
 	for len(buf) > 0 {
 		num, typ, n := protowire.ConsumeTag(buf)
@@ -124,7 +127,15 @@ func decodeRemoteWriteV1(buf []byte, size int) (series []Series, meta []Metadata
 				return nil, nil, 0, 0, fmt.Errorf("protobuf: %w", protowire.ParseError(m))
 			}
 			buf = buf[m:]
-			var s Series
+			s, smps, ok := known.find(tsBytes, sampleArena)
+			sampleArena = smps
+			if ok {
+				series = append(series, s)
+				continue
+			}
+			if labelArena == nil {
+				labelArena = make([]model.Label, 0, estSeries*8)
+			}
 			var tsRej int
 			s, labelArena, sampleArena, tsRej, badSeries, badErr, err = decodeRW1TimeSeries(
 				tsBytes, intern, labelArena, sampleArena, &hp, badSeries, badErr,
@@ -133,6 +144,7 @@ func decodeRemoteWriteV1(buf []byte, size int) (series []Series, meta []Metadata
 				return nil, nil, 0, 0, err
 			}
 			rejected += tsRej
+			known.add(tsBytes, &s)
 			series = append(series, s)
 		case num == 3 && typ == protowire.BytesType:
 			mmBytes, m := protowire.ConsumeBytes(buf)

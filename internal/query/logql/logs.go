@@ -21,8 +21,8 @@ func (ev *evaluator) scan(le *LogExpr, pushed []*LineFilter, fromNs, toNs int64,
 	offset := 0
 	for {
 		query := sqlb.Fmt(`SELECT epoch_ns(ts), map_keys(labels), map_values(labels), map_keys(attrs), map_values(attrs), body
-			FROM %s WHERE %s ORDER BY ts %s, stream_id, body LIMIT %s OFFSET %s`, ev.sn.FromSince(ev.ctx, store.Logs, fromNs, ev.remoteFilter(le)), where, order, sqlb.Int(batch), sqlb.Int(offset))
-		rows, err := ev.e.st.DB.QueryContext(ev.ctx, query.String())
+			FROM %s WHERE %s ORDER BY ts %s, stream_id, body LIMIT %s OFFSET %s`, ev.sn.FromSince(ev.ctx, store.Logs, fromNs, ev.remoteFilter(le), logCols...), where, order, sqlb.Int(batch), sqlb.Int(offset))
+		rows, err := ev.e.st.Query(ev.ctx, query)
 		if err != nil {
 			if ev.ctx.Err() != nil {
 				return fmt.Errorf("query timed out: %w", ev.ctx.Err())

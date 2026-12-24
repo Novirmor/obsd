@@ -29,6 +29,16 @@ tasks:
       - uv run --no-project python test/perf/summarize.py bench/ab/{{.NAME}} > bench/ab/{{.NAME}}/summary.tsv
       - cat bench/ab/{{.NAME}}/summary.tsv
 
+  steady:
+    desc: "Compare images under one fixed ingest rate, with CPU used (task perf:steady -- OUT base=img new=img [--passes 4])"
+    cmds:
+      - uv run --no-project python test/perf/steady.py {{.CLI_ARGS}}
+
+  sysprofile:
+    desc: "Profile Go and DuckDB together in six life-cycle scenarios; needs linux-perf (task perf:sysprofile -- bench/sys/1)"
+    cmds:
+      - uv run --no-project python test/perf/sysprofile.py {{.CLI_ARGS}}
+
   paired:
     desc: "Rotating large-corpus CPU + grouped-rate trial across standalone images (task perf:paired -- OUT base=img new=img)"
     cmds:

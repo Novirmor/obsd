@@ -126,13 +126,13 @@ func (sn *Snapshot) lakeNeeded(ctx context.Context, t *Table, fromNs int64) bool
 //
 // f narrows the rows fetched from the ingesters in split mode; the caller
 // must still apply its full predicate.
-func (sn *Snapshot) FromSince(ctx context.Context, t *Table, fromNs int64, f RemoteFilter) sqlb.SQL {
+func (sn *Snapshot) FromSince(ctx context.Context, t *Table, fromNs int64, f RemoteFilter, cols ...string) sqlb.SQL {
 	if sn.lakeNeeded(ctx, t, fromNs) {
-		return sn.From(t)
+		return sn.From(t, cols...)
 	}
-	parts := sn.hotParts(ctx, t, fromNs, f)
+	parts := sn.hotParts(ctx, t, fromNs, f, cols)
 	if len(parts) == 0 {
-		return sn.From(t)
+		return sn.From(t, cols...)
 	}
 	sn.s.hotOnly.Add(1)
 	return sqlb.Fmt("(%s)", sqlb.Join(parts, " UNION ALL "))

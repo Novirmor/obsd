@@ -1,7 +1,7 @@
 package store
 
 import (
-	"strings"
+	"slices"
 
 	"github.com/novirmor/obsd/internal/sqlb"
 )
@@ -285,6 +285,28 @@ func (t *Table) hotSource(name string) sqlb.SQL {
 	return sqlb.Concat(parts...)
 }
 
+// only returns t with just the named columns, in schema order, for building
+// a projection; without names it is t itself. An unknown name panics: names
+// come from the query engines, never from a request.
+func (t *Table) only(names []string) *Table {
+	if len(names) == 0 {
+		return t
+	}
+	read := *t
+	read.Columns = nil
+	for _, c := range t.Columns {
+		if slices.Contains(names, c.Name) {
+			read.Columns = append(read.Columns, c)
+		}
+	}
+	for _, name := range names {
+		if !slices.ContainsFunc(read.Columns, func(c Column) bool { return c.Name == name }) {
+			panic("store: no column " + name + " in " + t.Name)
+		}
+	}
+	return &read
+}
+
 // lakeProjection is the column list of the lake table.
 func (t *Table) lakeProjection() sqlb.SQL {
 	cols := make([]sqlb.SQL, 0, len(t.Columns))
@@ -327,19 +349,6 @@ func (t *Table) hotDerivedSelect() sqlb.SQL {
 			continue
 		}
 		cols = append(cols, sqlb.Fmt("h.%s", col))
-	}
-	return sqlb.Join(cols, ", ")
-}
-
-// hotDerivedSort qualifies SortBy for the derived flush/select join.
-func (t *Table) hotDerivedSort() sqlb.SQL {
-	var cols []sqlb.SQL
-	for _, name := range strings.Split(t.SortBy, ", ") {
-		if _, derived := t.Derive[name]; derived {
-			cols = append(cols, sqlb.Fmt("s.%s", sqlb.Ident(name)))
-			continue
-		}
-		cols = append(cols, sqlb.Fmt("h.%s", sqlb.Ident(name)))
 	}
 	return sqlb.Join(cols, ", ")
 }

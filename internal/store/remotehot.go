@@ -122,7 +122,7 @@ func buildServeHotQuery(ctx context.Context, sn *Snapshot, t *Table, fromNs int6
 	if err != nil {
 		return sqlb.SQL{}, err
 	}
-	parts := sn.hotParts(ctx, t, fromNs, RemoteFilter{})
+	parts := sn.hotParts(ctx, t, fromNs, RemoteFilter{}, nil)
 	if raw {
 		parts = sn.rawHotSampleParts()
 	}

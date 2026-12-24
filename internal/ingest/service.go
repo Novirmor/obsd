@@ -29,6 +29,7 @@ type Service struct {
 	Router  *Router
 	Log     *slog.Logger
 	MaxBody int64
+	series  *seriesCache
 }
 
 func NewService(cfg *config.Config, st *store.Store, log *slog.Logger) *Service {
@@ -43,6 +44,7 @@ func NewService(cfg *config.Config, st *store.Store, log *slog.Logger) *Service 
 		Stats:   stats,
 		Log:     log,
 		MaxBody: int64(cfg.Ingest.MaxRequestBytes),
+		series:  newSeriesCache(seriesCacheEntries(cfg.Ingest.SeriesCacheEntries)),
 	}
 }
 

@@ -5,9 +5,12 @@ package store
 import (
 	"encoding/binary"
 	"fmt"
+	"hash/crc32"
 	"math"
 	"slices"
 	"time"
+
+	"github.com/klauspost/compress/s2"
 
 	"github.com/novirmor/obsd/internal/model"
 )
@@ -36,6 +39,47 @@ const (
 // lists. Version-1 records still replay: the version byte is per record, and
 // the v2 tags never appear in a v1 record.
 const walVersion = 2
+
+// walVersionCompressed wraps the batches of a walVersion record in one S2
+// block. Only local segments use it: a shared Redis log may be taken over by
+// a peer of an older version, and peer frames are compressed already.
+const walVersionCompressed = 3
+
+// appendWALFrame appends a segment frame for an encoded record: its length
+// and CRC, then the record, compressed when that makes it smaller.
+func appendWALFrame(dst, record []byte) []byte {
+	const header = 8
+	at := len(dst)
+	body := record[1:]
+	dst = slices.Grow(dst, header+1+max(s2.MaxEncodedLen(len(body)), len(body)))
+	dst = append(dst[:at+header], walVersionCompressed)
+	packed := s2.Encode(dst[at+header+1:cap(dst)], body)
+	if len(packed) < len(body) {
+		dst = dst[:at+header+1+len(packed)]
+	} else {
+		dst = append(dst[:at+header], record...)
+	}
+	payload := dst[at+header:]
+	binary.LittleEndian.PutUint32(dst[at:], uint32(len(payload)))
+	binary.LittleEndian.PutUint32(dst[at+4:], crc32.Checksum(payload, castagnoli))
+	return dst
+}
+
+// unpackBatches returns the batches of a walVersionCompressed record.
+func unpackBatches(p []byte) ([]byte, error) {
+	n, err := s2.DecodedLen(p)
+	if err != nil {
+		return nil, fmt.Errorf("wal record: %w", err)
+	}
+	if n > walMaxRecord {
+		return nil, fmt.Errorf("wal record of %d bytes, at most %d", n, walMaxRecord)
+	}
+	raw, err := s2.Decode(nil, p)
+	if err != nil {
+		return nil, fmt.Errorf("wal record: %w", err)
+	}
+	return raw, nil
+}
 
 // encodeBatch appends b to buf.
 func encodeBatch(buf []byte, b *Batch) ([]byte, error) {
@@ -132,7 +176,14 @@ func appendValue(buf []byte, v any) ([]byte, error) {
 // decodeBatches decodes a record payload: a version byte, then batches.
 func decodeBatches(p []byte, tables map[string]*Table) ([]*Batch, error) {
 	d := decoder{p: p}
-	if v := d.byte(); v != 1 && v != 2 {
+	switch v := d.byte(); v {
+	case 1, walVersion:
+	case walVersionCompressed:
+		var err error
+		if d.p, err = unpackBatches(d.p); err != nil {
+			return nil, err
+		}
+	default:
 		return nil, fmt.Errorf("wal record version %d", v)
 	}
 	var out []*Batch
