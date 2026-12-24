@@ -1,8 +1,10 @@
 # Performance round plan
 
-**Status:** steps 1 to 5 are done (2026-12-24) and kept; the targets are not
-met. Results are in [perf-0.4.0.md](perf-0.4.0.md#round-results). Open: the
-split-mode profile, and steps 6 and 7, which are the maintainer's choice.
+**Status:** steps 1 to 6 are done (2026-12-24) and kept, step 6 as an option
+that is off by default. With it on, the target for the p95 at full load is met;
+the others are not. Results are in
+[perf-0.4.0.md](perf-0.4.0.md#round-results). Open: the split-mode profile, and
+step 7, which needs the maintainer's OK.
 
 ## Goal
 

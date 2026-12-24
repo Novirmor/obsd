@@ -36,6 +36,10 @@ All notable changes to this project will be documented in this file.
   `READ_TOKEN` and `WRITE_TOKEN`.
 
 ### Performance
+- **Query priority:** with `OBSD_QUERY_PRIORITY=on`, writes leave a CPU to
+  running queries. With both CPUs full (4 passes) the dashboard p95 goes from 129
+  to 98 ms; past the machine's limit, ingest is about 5% slower. Off by default.
+  See [measurements](docs/perf-0.4.0.md#step-6-query-priority).
 - **Log queries with a filter after a parser** (`| json | status="500"`) find
   rare lines faster: each page starts at the time of the last line read instead
   of skipping all lines before it, and pages grow. One line among 300,000 takes

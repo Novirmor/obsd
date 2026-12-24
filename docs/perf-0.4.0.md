@@ -158,3 +158,25 @@ records is no longer the main cost there.
 Two more ideas for step 4 were dropped: keeping the snapshot lookup prepared
 saves only about 0.2 ms per query, and skipping clean buffers when a query
 makes its writes visible is what the code already does.
+
+### Step 6: query priority
+
+`OBSD_QUERY_PRIORITY=on` lets writes use all but one CPU while a query runs.
+`task perf:steady`, standalone on 2 CPUs, 4 passes, against the same build
+without it (the build includes the 0.5.0 features and deep log paging):
+
+| Load | Median (ms) | p95 (ms) | CPU (s) | Time to write the data (s) |
+|---|---:|---:|---:|---:|
+| Fixed rate (`--factor 1`) | 22.6 → 22.6 | 34.8 → 34.5 | 22.1 → 22.0 | no change |
+| Both CPUs full (`--factor 4`) | 65.6 → 57.1 | 129.2 → 98.4 | 41.0 → 41.0 | 20.7 → 21.2 |
+| Past the limit (`--factor 8`) | 76.8 → 72.7 | 180.9 → 145.7 | 72.0 → 79.6 | 38.1 → 40.0 |
+
+With both CPUs full the median is better in every pass, and the p95 in three of
+four; the reference p95 varied between 100 and 157 ms. A first trial of the same
+idea gave 144.9 → 108.1 ms. Past the limit the p95 is better in every pass. The
+target of 110 ms at full load is met with it on.
+
+The cost is ingest past what the machine can take: about 5% slower by the mean
+of the passes, with about 10% more CPU. It is therefore off by default. With
+many CPUs the effect is smaller, since only one is kept free; that was not
+measured, nor was split mode, where queriers have their own CPUs.

@@ -69,7 +69,8 @@ type Server struct {
 
 	httpReadTimeout time.Duration // OBSD_HTTP_READ_TIMEOUT
 	backups         backups
-	adminListen     string // OBSD_ADMIN_LISTEN; empty: the main listener serves every route
+	writes          *writeGate // OBSD_QUERY_PRIORITY
+	adminListen     string     // OBSD_ADMIN_LISTEN; empty: the main listener serves every route
 	access          *access.Access
 }
 
@@ -97,6 +98,10 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	if err != nil {
 		return nil, err
 	}
+	queryPriority, err := queryPriorityFromEnv()
+	if err != nil {
+		return nil, err
+	}
 	bk, err := backupsFromEnv(cfg)
 	if err != nil {
 		return nil, err
@@ -119,6 +124,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		return nil, err
 	}
 	s := &Server{cfg: cfg, log: log, Store: st, tenants: tenant.NewResolver(cfg.Auth), httpReadTimeout: readTimeout, backups: bk, adminListen: adminListen, access: acc}
+	s.writes = newWriteGate(queryPriority, &s.queryActive)
 	qn := cfg.Query.MaxConcurrent
 	if qn <= 0 {
 		qn = 4
@@ -209,7 +215,7 @@ func (s *Server) registerWrite(mux *http.ServeMux, pa *prom.API, la *loki.API) {
 	if !s.cfg.HasRole("ingest") {
 		return
 	}
-	wrap := s.tenants.Middleware
+	wrap := func(h http.Handler) http.Handler { return s.tenants.Middleware(s.writes.handler(h)) }
 	pa.RegisterWrite(mux, wrap)
 	la.RegisterWrite(mux, wrap)
 	otlp := (&ingest.OTLP{Svc: s.Ingest, Tenants: s.tenants}).HTTPHandler()
@@ -348,10 +354,10 @@ func (s *Server) Run(ctx context.Context) error {
 	if s.cfg.HasRole("ingest") {
 		otlp := &ingest.OTLP{Svc: s.Ingest, Tenants: s.tenants}
 		if s.cfg.Server.OTLPHTTPListen != "" {
-			serve("otlp-http", s.cfg.Server.OTLPHTTPListen, s.recoverer(s.access.Guard(access.Always(access.Write), s.tenantlessOTLP(otlp))))
+			serve("otlp-http", s.cfg.Server.OTLPHTTPListen, s.recoverer(s.access.Guard(access.Always(access.Write), s.writes.handler(s.tenantlessOTLP(otlp)))))
 		}
 		if s.cfg.Server.OTLPGRPCListen != "" {
-			gs = grpc.NewServer(append(s.access.GRPCOptions(), grpc.MaxRecvMsgSize(int(s.cfg.Ingest.MaxRequestBytes)))...)
+			gs = grpc.NewServer(append(s.access.GRPCOptions(), grpc.ChainUnaryInterceptor(s.writes.unary), grpc.MaxRecvMsgSize(int(s.cfg.Ingest.MaxRequestBytes)))...)
 			otlp.RegisterGRPC(gs)
 			lis, err := net.Listen("tcp", s.cfg.Server.OTLPGRPCListen)
 			if err != nil {
