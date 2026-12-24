@@ -21,6 +21,9 @@ var (
 	ErrInvalid = errors.New("invalid tenant id")
 )
 
+// Valid reports whether id can name a tenant.
+func Valid(id string) bool { return valid.MatchString(id) }
+
 type Resolver struct {
 	Header   string
 	Default  string

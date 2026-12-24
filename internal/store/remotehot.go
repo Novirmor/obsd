@@ -213,8 +213,17 @@ type remoteRel struct {
 	err    error
 }
 
-func newRemoteHTTPClient() *http.Client {
-	tr := &http.Transport{
+// Option changes how a store is opened.
+type Option func(*Store)
+
+// WithPeerClient makes the client for hot reads from other nodes, for TLS
+// and tokens.
+func WithPeerClient(make func(*http.Transport) *http.Client) Option {
+	return func(s *Store) { s.remoteHTTP = make(newRemoteTransport()) }
+}
+
+func newRemoteTransport() *http.Transport {
+	return &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
 		DialContext:           (&net.Dialer{Timeout: time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		MaxIdleConns:          128,
@@ -222,7 +231,6 @@ func newRemoteHTTPClient() *http.Client {
 		IdleConnTimeout:       90 * time.Second,
 		ExpectContinueTimeout: time.Second,
 	}
-	return &http.Client{Transport: tr}
 }
 
 func (s *Store) remoteURLs(ctx context.Context) (urls []string, fromCluster bool) {

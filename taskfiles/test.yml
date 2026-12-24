@@ -51,7 +51,9 @@ tasks:
         run_suite "test:e2e" task test:e2e
         run_suite "test:e2e-split" task test:e2e-split
         run_suite "test:e2e-redis" task test:e2e-redis
+        run_suite "test:e2e-redis-secure" task test:e2e-redis-secure
         run_suite "test:e2e-ha" task test:e2e-ha
+        run_suite "test:e2e-ha-secure" task test:e2e-ha-secure
         if [ ! -x bin/prometheus ]; then task test:prometheus; fi
         run_suite "test:correctness" task test:correctness
         run_suite "test:fuzz" task test:fuzz
@@ -80,7 +82,7 @@ tasks:
   unit:
     desc: "Unit layer: packages without store/Docker (fast feedback)"
     cmds:
-      - go test -tags duckdb_arrow ./internal/model/ ./internal/limits/ ./internal/config/ ./internal/envvar/ ./internal/sqlb/ ./internal/api/... ./cmd/obsd/ ./cmd/obsbench/ ./test/taskfile/
+      - go test -tags duckdb_arrow ./internal/model/ ./internal/limits/ ./internal/config/ ./internal/access/ ./internal/adminport/ ./internal/envvar/ ./internal/sqlb/ ./internal/api/... ./cmd/obsd/ ./cmd/obsbench/ ./test/taskfile/
 
   integration:
     desc: "Integration layer: in-process DuckDB suites (store, engines, server, upstream)"
@@ -168,10 +170,20 @@ tasks:
     cmds:
       - uv run --no-project python test/e2e/split_redis.py
 
+  e2e-redis-secure:
+    desc: Build the image and run the split Redis suite with TLS and tokens
+    cmds:
+      - uv run --no-project python test/e2e/split_redis.py --secure
+
   e2e-ha:
     desc: Build the image and run the 3-ingester + 2-querier SIGKILL HA chaos test
     cmds:
       - uv run --no-project python test/e2e/split_ha.py
+
+  e2e-ha-secure:
+    desc: Build the image and run the HA chaos test with TLS and tokens and admin listeners
+    cmds:
+      - uv run --no-project python test/e2e/split_ha.py --secure
 
   e2e-down:
     desc: Tear down the e2e compose projects and their volumes

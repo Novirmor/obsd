@@ -23,6 +23,8 @@ import (
 	"github.com/prometheus/prometheus/storage/remote"
 	tsdbagent "github.com/prometheus/prometheus/tsdb/agent"
 
+	"github.com/novirmor/obsd/internal/access"
+	"github.com/novirmor/obsd/internal/adminport"
 	"github.com/novirmor/obsd/internal/config"
 )
 
@@ -48,15 +50,17 @@ func (noopAppender) Rollback() error { return nil }
 // zero DuckDB or Parquet footprint, querying a remote Prometheus API and
 // optionally shipping recording rules via Remote Write 2.0/1.0.
 type Standalone struct {
-	cfg     *config.Config
-	log     *slog.Logger
-	reg     *prometheus.Registry
-	rs      *remote.Storage
-	db      *tsdbagent.DB
-	runner  *Runner
-	ready   atomic.Bool
-	closeMu sync.Mutex
-	closed  bool
+	cfg         *config.Config
+	log         *slog.Logger
+	reg         *prometheus.Registry
+	adminListen string // OBSD_ADMIN_LISTEN
+	access      *access.Access
+	rs          *remote.Storage
+	db          *tsdbagent.DB
+	runner      *Runner
+	ready       atomic.Bool
+	closeMu     sync.Mutex
+	closed      bool
 }
 
 // NewStandalone constructs a standalone remote Ruler from cfg and OBSD_RULE_CONFIG / OBSD_RULE_QUERY_URL.
@@ -78,8 +82,17 @@ func NewStandalone(cfg *config.Config, log *slog.Logger) (*Standalone, error) {
 		tenant = cfg.Auth.DefaultTenant
 	}
 
+	adminListen, err := adminport.FromEnv()
+	if err != nil {
+		return nil, err
+	}
+	acc, err := access.FromEnv(cfg, log)
+	if err != nil {
+		return nil, err
+	}
 	reg := prometheus.NewRegistry()
-	queryFn := RemoteQueryFunc(queryURL, tenant, cfg.Auth.TenantHeader, nil)
+	queryFn := RemoteQueryFunc(queryURL, tenant, cfg.Auth.TenantHeader,
+		acc.Client(http.DefaultTransport.(*http.Transport).Clone(), access.Read, 30*time.Second))
 
 	walDir := resolveRuleWALDir(cfg)
 	if err := os.MkdirAll(walDir, 0o750); err != nil {
@@ -112,12 +125,14 @@ func NewStandalone(cfg *config.Config, log *slog.Logger) (*Standalone, error) {
 	}
 
 	return &Standalone{
-		cfg:    cfg,
-		log:    log,
-		reg:    reg,
-		rs:     rs,
-		db:     db,
-		runner: runner,
+		cfg:         cfg,
+		adminListen: adminListen,
+		access:      acc,
+		log:         log,
+		reg:         reg,
+		rs:          rs,
+		db:          db,
+		runner:      runner,
 	}, nil
 }
 
@@ -149,26 +164,44 @@ func (s *Standalone) Reload() error {
 	return s.rs.ApplyConfig(s.runner.Config())
 }
 
-// Handler returns the standalone ruler HTTP mux.
+// Handler serves the main listener's routes: all of them without an admin
+// listener.
 func (s *Standalone) Handler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /ready", s.handleReady)
-	mux.HandleFunc("GET /-/healthy", func(w http.ResponseWriter, _ *http.Request) {
+	return s.guard(s.routes().Main)
+}
+
+// guard asks for the tokens of the ruler's routes.
+func (s *Standalone) guard(h http.Handler) http.Handler {
+	admin := http.NewServeMux()
+	s.registerAdmin(admin)
+	return s.access.Guard(access.Classifier(admin, http.NewServeMux()), h)
+}
+
+func (s *Standalone) registerAdmin(mux *http.ServeMux) {
+	mux.HandleFunc("POST /-/reload", s.handleReload)
+	mux.Handle("GET /metrics", promhttp.HandlerFor(s.reg, promhttp.HandlerOpts{}))
+}
+
+// routes registers the ruler's HTTP routes. OBSD_ADMIN_LISTEN moves
+// /-/reload and /metrics to a listener of their own.
+func (s *Standalone) routes() adminport.Routes {
+	rt := adminport.New(s.adminListen)
+	rt.Both("GET /ready", s.handleReady)
+	rt.Both("GET /-/healthy", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok\n"))
 	})
-	mux.HandleFunc("POST /-/reload", s.handleReload)
-	mux.Handle("GET /metrics", promhttp.HandlerFor(s.reg, promhttp.HandlerOpts{}))
-	mux.HandleFunc("GET /api/v1/rules", func(w http.ResponseWriter, r *http.Request) {
+	s.registerAdmin(rt.Admin)
+	rt.Main.HandleFunc("GET /api/v1/rules", func(w http.ResponseWriter, r *http.Request) {
 		writeSuccessJSON(w, s.runner.RulesSnapshot(r.URL.Query().Get("type")))
 	})
-	mux.HandleFunc("GET /api/v1/alerts", func(w http.ResponseWriter, _ *http.Request) {
+	rt.Main.HandleFunc("GET /api/v1/alerts", func(w http.ResponseWriter, _ *http.Request) {
 		writeSuccessJSON(w, s.runner.AlertsSnapshot())
 	})
-	mux.HandleFunc("GET /api/v1/alertmanagers", func(w http.ResponseWriter, _ *http.Request) {
+	rt.Main.HandleFunc("GET /api/v1/alertmanagers", func(w http.ResponseWriter, _ *http.Request) {
 		writeSuccessJSON(w, s.runner.AlertmanagersSnapshot())
 	})
-	return mux
+	return rt
 }
 
 func (s *Standalone) handleReady(w http.ResponseWriter, _ *http.Request) {
@@ -202,21 +235,18 @@ func (s *Standalone) Run(ctx context.Context) error {
 	if err := s.Start(); err != nil {
 		return err
 	}
-	srv := &http.Server{
-		Addr:              s.cfg.Server.HTTPListen,
-		Handler:           s.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       2 * time.Minute,
+	servers := s.routes().Servers(s.cfg.Server.HTTPListen, s.adminListen, func(addr string, h http.Handler) *http.Server {
+		return &http.Server{Addr: addr, Handler: s.guard(h), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	})
+	errCh := make(chan error, len(servers))
+	for _, srv := range servers {
+		go func() {
+			s.log.Info("ruler listening", "addr", srv.Addr)
+			if err := s.access.ListenAndServe(srv); err != nil {
+				errCh <- err
+			}
+		}()
 	}
-
-	errCh := make(chan error, 1)
-	go func() {
-		s.log.Info("ruler listening", "addr", s.cfg.Server.HTTPListen)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errCh <- err
-		}
-		close(errCh)
-	}()
 
 	hupCh := make(chan os.Signal, 1)
 	signal.Notify(hupCh, syscall.SIGHUP)
@@ -227,10 +257,7 @@ func (s *Standalone) Run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			goto shutdown
-		case err := <-errCh:
-			if err != nil {
-				runErr = err
-			}
+		case runErr = <-errCh:
 			goto shutdown
 		case <-hupCh:
 			if err := s.Reload(); err != nil {
@@ -243,7 +270,9 @@ shutdown:
 	s.ready.Store(false)
 	sctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	_ = srv.Shutdown(sctx)
+	for _, srv := range servers {
+		_ = srv.Shutdown(sctx)
+	}
 	if cerr := s.Close(); cerr != nil && runErr == nil {
 		runErr = cerr
 	}

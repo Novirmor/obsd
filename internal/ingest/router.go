@@ -171,21 +171,30 @@ type Router struct {
 }
 
 // NewRouter constructs a consistent-hash peer router with persistent HTTP connections.
-func NewRouter(st *store.Store, timeout time.Duration, log *slog.Logger) *Router {
-	if timeout <= 0 {
-		timeout = 750 * time.Millisecond
-	}
-	tr := &http.Transport{
+// UsePeerClient replaces the client for other nodes, for TLS and tokens. Call
+// it before the first request.
+func (r *Router) UsePeerClient(make func(*http.Transport) *http.Client) {
+	r.client = make(newPeerTransport(r.timeout))
+}
+
+func newPeerTransport(timeout time.Duration) *http.Transport {
+	return &http.Transport{
 		DialContext:         (&net.Dialer{Timeout: min(timeout, 2*time.Second), KeepAlive: 30 * time.Second}).DialContext,
 		MaxIdleConns:        128,
 		MaxIdleConnsPerHost: 32,
 		IdleConnTimeout:     90 * time.Second,
 		ForceAttemptHTTP2:   true,
 	}
+}
+
+func NewRouter(st *store.Store, timeout time.Duration, log *slog.Logger) *Router {
+	if timeout <= 0 {
+		timeout = 750 * time.Millisecond
+	}
 	return &Router{
 		st:      st,
 		timeout: timeout,
-		client:  &http.Client{Transport: tr},
+		client:  &http.Client{Transport: newPeerTransport(timeout)},
 		log:     log,
 		stats: map[string]*signalForwardStats{
 			store.SignalMetrics: {},

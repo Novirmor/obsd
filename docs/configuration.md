@@ -113,11 +113,82 @@ Labels: `service_name`, `span_name`, `span_kind` (`SPAN_KIND_SERVER`, …),
 
 ## Operations endpoints
 
-> **Network exposure:** `/internal/v1/hot`, `/api/v1/admin/*`,
-> `/api/v1/status/lake`, and `/metrics` are served on the same HTTP
-> port (`:9090`) as query and ingest APIs without built-in
-> authentication. Restrict them at the network or reverse-proxy layer;
-> see [SECURITY.md](../SECURITY.md).
+### Admin listener
+
+`/internal/*`, `/api/v1/admin/*`, `/api/v1/status/lake`, `/metrics` and
+`/-/reload` by default share the main HTTP port
+(`:9090`) with the query and ingest APIs. Set `OBSD_ADMIN_LISTEN` (for example
+`:9091`) to move them to a listener of their own. The main port then answers
+404 for them. Keep the admin port on a network that clients cannot reach; see
+[SECURITY.md](../SECURITY.md).
+
+- **`/ready`, `/-/ready` and `/-/healthy`** answer on both ports.
+- **Point the other nodes at the admin port:** `OBSD_INGESTER_URLS` on
+  queriers and `OBSD_ADVERTISE_URL` on ingesters. With the main port, queries
+  that need unflushed data fail. obsd logs a warning when an ingester
+  advertises its main port.
+- **Point Prometheus at the admin port** for `/metrics`.
+- The agent and the standalone ruler follow the same variable.
+
+### TLS
+
+`OBSD_TLS_CERT_FILE` and `OBSD_TLS_KEY_FILE` switch the HTTP, admin, OTLP/HTTP
+and OTLP/gRPC listeners to TLS 1.2 or later. They no longer answer plain
+HTTP. obsd reads the files again within 10 seconds of a change, so a renewed
+certificate needs no restart. If the new files are broken, it logs an error
+and keeps the last good pair.
+
+- **Between nodes:** use `https://` in `OBSD_INGESTER_URLS`,
+  `OBSD_ADVERTISE_URL` and `OBSD_RULE_QUERY_URL`. The certificate must name
+  the hosts in these URLs. For a private CA, set `OBSD_TLS_CA_FILE` on every
+  node that calls another one.
+- **Pprof** (`OBSD_PPROF_ADDR`) has neither TLS nor tokens. Keep it on
+  localhost.
+
+### Tokens
+
+Each class of routes has its own file of tokens:
+
+| Variable | Opens |
+|---|---|
+| `OBSD_READ_TOKEN_FILE` | the Prometheus, Loki and Jaeger query APIs, and `/metrics` with a token that has no tenant |
+| `OBSD_WRITE_TOKEN_FILE` | remote write, Loki push and OTLP over HTTP and gRPC |
+| `OBSD_ADMIN_TOKEN_FILE` | the routes of the [admin listener](#admin-listener), on whichever port they are |
+
+A file has one token per line, of at least 16 characters, for example from
+`openssl rand -hex 32`. A tenant after the token ties it to that tenant.
+Empty lines and lines that start with `#` are skipped:
+
+```
+# Grafana
+<token of Grafana>
+# team acme sees only its own data
+<token of acme> acme
+```
+
+Clients send `Authorization: Bearer <token>`. Without a known token the answer
+is 401, and 403 when the token is for another class or tenant.
+
+- **All or nothing:** once one file is set, every route except `/ready`,
+  `/-/ready` and `/-/healthy` needs a token. Classes without a file are
+  refused, and obsd logs a warning at start.
+- **A tied token** selects its tenant, so the client need not send the tenant
+  header. Scrape targets, rules and alerts belong to the node, not to a
+  tenant: every read token sees them.
+- **Between nodes:** a node sends the first token of its own files, admin to
+  other ingesters and read from the standalone ruler to
+  `OBSD_RULE_QUERY_URL`. Give all nodes the same admin file.
+- **Rotation:** obsd reads the files again within 10 seconds of a change. Add
+  the new token as a second line on every node, then move it to the first
+  line, then remove the old one. An empty or broken file does not count: obsd
+  logs an error and keeps the last good tokens.
+- **Turning tokens on** in a running cluster interrupts the traffic between
+  nodes until all of them are restarted with the files.
+- **Remote write** from the agent and the standalone ruler takes its token and
+  CA from `authorization` and `tls_config` in the Prometheus configuration.
+- **Use TLS as well.** Without it, tokens cross the network in clear text.
+
+### Endpoints
 
 | Endpoint | What |
 |---|---|

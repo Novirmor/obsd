@@ -38,6 +38,6 @@ COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/obsd/
 USER obsd
 WORKDIR /data
 EXPOSE 9090 4317 4318
-HEALTHCHECK --interval=10s --timeout=3s CMD curl -sf http://localhost:9090/ready || exit 1
+HEALTHCHECK --interval=10s --timeout=3s CMD curl -sf http://localhost:9090/ready || curl -skf https://localhost:9090/ready || exit 1
 ENTRYPOINT ["/usr/local/bin/obsd"]
 CMD ["-config", "/etc/obsd/compose.yaml"]

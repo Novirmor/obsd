@@ -203,10 +203,11 @@ The measurements behind this table, durability notes and sizing are in
 
 ## Limitations
 
-- **No built-in TLS or authentication.** Run behind a reverse proxy on a
-  trusted network and restrict `/internal/*`, `/api/v1/admin/*`,
-  `/api/v1/status/lake`, and `/metrics` (all share `:9090`; see
-  [SECURITY.md](SECURITY.md)).
+- **TLS and tokens are off by default, and there are no user accounts.** Turn
+  on [TLS](docs/configuration.md#tls) and [tokens](docs/configuration.md#tokens),
+  or run behind a reverse proxy on a trusted network. `OBSD_ADMIN_LISTEN` moves the internal and admin
+  endpoints and `/metrics` off `:9090` to a port you can keep private; see
+  [SECURITY.md](SECURITY.md).
 - **Native histograms come from remote write 1.0, remote write 2.0, and, as an option, OTLP.**
   - Integer, float and NHCB histograms are stored and served in `query`
     and `query_range`.

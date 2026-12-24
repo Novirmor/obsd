@@ -1,0 +1,27 @@
+# Overlay for the --secure variant: TLS and tokens on every node,
+# and an admin listener that carries the traffic between nodes.
+x-secure: &secure
+  OBSD_TLS_CERT_FILE: /secure/tls.crt
+  OBSD_TLS_KEY_FILE: /secure/tls.key
+  OBSD_TLS_CA_FILE: /secure/tls.crt
+  OBSD_READ_TOKEN_FILE: /secure/read
+  OBSD_WRITE_TOKEN_FILE: /secure/write
+  OBSD_ADMIN_TOKEN_FILE: /secure/admin
+  OBSD_ADMIN_LISTEN: ":9091"
+
+services:
+  ingester-1:
+    environment: {<<: *secure, OBSD_ADVERTISE_URL: "https://ingester-1:9091"}
+    volumes: ["${OBS_E2E_SECURE_DIR:?set the directory of certificates and tokens}:/secure:ro"]
+  ingester-2:
+    environment: {<<: *secure, OBSD_ADVERTISE_URL: "https://ingester-2:9091"}
+    volumes: ["${OBS_E2E_SECURE_DIR:?set the directory of certificates and tokens}:/secure:ro"]
+  ingester-3:
+    environment: {<<: *secure, OBSD_ADVERTISE_URL: "https://ingester-3:9091"}
+    volumes: ["${OBS_E2E_SECURE_DIR:?set the directory of certificates and tokens}:/secure:ro"]
+  querier-1:
+    environment: *secure
+    volumes: ["${OBS_E2E_SECURE_DIR:?set the directory of certificates and tokens}:/secure:ro"]
+  querier-2:
+    environment: *secure
+    volumes: ["${OBS_E2E_SECURE_DIR:?set the directory of certificates and tokens}:/secure:ro"]

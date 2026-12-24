@@ -24,6 +24,8 @@ import (
 	"github.com/prometheus/prometheus/storage/remote"
 	tsdbagent "github.com/prometheus/prometheus/tsdb/agent"
 
+	"github.com/novirmor/obsd/internal/access"
+	"github.com/novirmor/obsd/internal/adminport"
 	"github.com/novirmor/obsd/internal/config"
 	"github.com/novirmor/obsd/internal/scraper"
 )
@@ -51,15 +53,17 @@ func (r *readyScrapeManager) Get() (*scrape.Manager, error) {
 
 // Agent coordinates WAL-only TSDB buffering, Prometheus scraping, and Remote Write.
 type Agent struct {
-	cfg     *config.Config
-	log     *slog.Logger
-	reg     *prometheus.Registry
-	rs      *remote.Storage
-	db      *tsdbagent.DB
-	runner  *scraper.Runner
-	ready   atomic.Bool
-	closeMu sync.Mutex
-	closed  bool
+	cfg         *config.Config
+	log         *slog.Logger
+	reg         *prometheus.Registry
+	adminListen string // OBSD_ADMIN_LISTEN
+	access      *access.Access
+	rs          *remote.Storage
+	db          *tsdbagent.DB
+	runner      *scraper.Runner
+	ready       atomic.Bool
+	closeMu     sync.Mutex
+	closed      bool
 }
 
 // New constructs a lightweight Prometheus Agent from cfg without DuckDB or DuckLake.
@@ -67,6 +71,14 @@ func New(cfg *config.Config, log *slog.Logger) (*Agent, error) {
 	cfgPath := os.Getenv("OBSD_SCRAPE_CONFIG")
 	if cfgPath == "" {
 		return nil, errors.New("agent role requires OBSD_SCRAPE_CONFIG or -scrape-config")
+	}
+	adminListen, err := adminport.FromEnv()
+	if err != nil {
+		return nil, err
+	}
+	acc, err := access.FromEnv(cfg, log)
+	if err != nil {
+		return nil, err
 	}
 	walDir := resolveWALDir(cfg)
 	if err := os.MkdirAll(walDir, 0o750); err != nil {
@@ -105,12 +117,14 @@ func New(cfg *config.Config, log *slog.Logger) (*Agent, error) {
 	}
 
 	return &Agent{
-		cfg:    cfg,
-		log:    log,
-		reg:    reg,
-		rs:     rs,
-		db:     db,
-		runner: runner,
+		cfg:         cfg,
+		adminListen: adminListen,
+		access:      acc,
+		log:         log,
+		reg:         reg,
+		rs:          rs,
+		db:          db,
+		runner:      runner,
 	}, nil
 }
 
@@ -142,18 +156,36 @@ func (a *Agent) Reload() error {
 	return a.rs.ApplyConfig(a.runner.Config())
 }
 
-// Handler returns the agent HTTP mux (/ready, /-/healthy, /-/reload, /metrics, /api/v1/targets).
+// Handler serves the main listener's routes: all of them without an admin
+// listener.
 func (a *Agent) Handler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /ready", a.handleReady)
-	mux.HandleFunc("GET /-/healthy", func(w http.ResponseWriter, _ *http.Request) {
+	return a.guard(a.routes().Main)
+}
+
+// guard asks for the tokens of the agent's routes.
+func (a *Agent) guard(h http.Handler) http.Handler {
+	admin := http.NewServeMux()
+	a.registerAdmin(admin)
+	return a.access.Guard(access.Classifier(admin, http.NewServeMux()), h)
+}
+
+func (a *Agent) registerAdmin(mux *http.ServeMux) {
+	mux.HandleFunc("POST /-/reload", a.handleReload)
+	mux.Handle("GET /metrics", promhttp.HandlerFor(a.reg, promhttp.HandlerOpts{}))
+}
+
+// routes registers the agent's HTTP routes. OBSD_ADMIN_LISTEN moves
+// /-/reload and /metrics to a listener of their own.
+func (a *Agent) routes() adminport.Routes {
+	rt := adminport.New(a.adminListen)
+	rt.Both("GET /ready", a.handleReady)
+	rt.Both("GET /-/healthy", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok\n"))
 	})
-	mux.HandleFunc("POST /-/reload", a.handleReload)
-	mux.Handle("GET /metrics", promhttp.HandlerFor(a.reg, promhttp.HandlerOpts{}))
-	mux.HandleFunc("GET /api/v1/targets", a.handleTargets)
-	return mux
+	a.registerAdmin(rt.Admin)
+	rt.Main.HandleFunc("GET /api/v1/targets", a.handleTargets)
+	return rt
 }
 
 func (a *Agent) handleReady(w http.ResponseWriter, _ *http.Request) {
@@ -187,21 +219,18 @@ func (a *Agent) Run(ctx context.Context) error {
 	if err := a.Start(); err != nil {
 		return err
 	}
-	srv := &http.Server{
-		Addr:              a.cfg.Server.HTTPListen,
-		Handler:           a.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       2 * time.Minute,
+	servers := a.routes().Servers(a.cfg.Server.HTTPListen, a.adminListen, func(addr string, h http.Handler) *http.Server {
+		return &http.Server{Addr: addr, Handler: a.guard(h), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	})
+	errCh := make(chan error, len(servers))
+	for _, srv := range servers {
+		go func() {
+			a.log.Info("agent listening", "addr", srv.Addr)
+			if err := a.access.ListenAndServe(srv); err != nil {
+				errCh <- err
+			}
+		}()
 	}
-
-	errCh := make(chan error, 1)
-	go func() {
-		a.log.Info("agent listening", "addr", a.cfg.Server.HTTPListen)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errCh <- err
-		}
-		close(errCh)
-	}()
 
 	hupCh := make(chan os.Signal, 1)
 	signal.Notify(hupCh, syscall.SIGHUP)
@@ -212,10 +241,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			goto shutdown
-		case err := <-errCh:
-			if err != nil {
-				runErr = err
-			}
+		case runErr = <-errCh:
 			goto shutdown
 		case <-hupCh:
 			if err := a.Reload(); err != nil {
@@ -228,7 +254,9 @@ shutdown:
 	a.ready.Store(false)
 	sctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	_ = srv.Shutdown(sctx)
+	for _, srv := range servers {
+		_ = srv.Shutdown(sctx)
+	}
 	if cerr := a.Close(); cerr != nil && runErr == nil {
 		runErr = cerr
 	}

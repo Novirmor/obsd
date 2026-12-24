@@ -24,7 +24,8 @@ import (
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 
-	"github.com/novirmor/obsd/internal/api/apiutil"
+	"github.com/novirmor/obsd/internal/access"
+	"github.com/novirmor/obsd/internal/adminport"
 	"github.com/novirmor/obsd/internal/api/jaeger"
 	"github.com/novirmor/obsd/internal/api/loki"
 	"github.com/novirmor/obsd/internal/api/prom"
@@ -68,6 +69,8 @@ type Server struct {
 
 	httpReadTimeout time.Duration // OBSD_HTTP_READ_TIMEOUT
 	backupDir       string        // OBSD_BACKUP_DIR; empty: no backup endpoint
+	adminListen     string        // OBSD_ADMIN_LISTEN; empty: the main listener serves every route
+	access          *access.Access
 }
 
 // httpReadTimeoutFromEnv returns OBSD_HTTP_READ_TIMEOUT: the time a client
@@ -98,15 +101,24 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	if err != nil {
 		return nil, err
 	}
+	adminListen, err := adminport.FromEnv()
+	if err != nil {
+		return nil, err
+	}
+	acc, err := access.FromEnv(cfg, log)
+	if err != nil {
+		return nil, err
+	}
+	warnAdvertisedURL(cfg, adminListen, acc.TLS(), log)
 	spanOpt, spanOn, err := spanMetricsFromEnv(cfg, log)
 	if err != nil {
 		return nil, err
 	}
-	st, err := store.Open(ctx, cfg, log)
+	st, err := store.Open(ctx, cfg, log, store.WithPeerClient(peerClient(acc)))
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, log: log, Store: st, tenants: tenant.NewResolver(cfg.Auth), httpReadTimeout: readTimeout, backupDir: backupDir}
+	s := &Server{cfg: cfg, log: log, Store: st, tenants: tenant.NewResolver(cfg.Auth), httpReadTimeout: readTimeout, backupDir: backupDir, adminListen: adminListen, access: acc}
 	qn := cfg.Query.MaxConcurrent
 	if qn <= 0 {
 		qn = 4
@@ -119,6 +131,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	}
 	if cfg.HasRole("ingest") && peerFwdOn {
 		s.Ingest.Router = ingest.NewRouter(st, peerFwdTimeout, log)
+		s.Ingest.Router.UsePeerClient(peerClient(acc))
 	}
 	s.PromQL = promql.NewEngine(st, promql.Options{
 		Lookback: cfg.PromQL.LookbackDelta, Timeout: cfg.Query.Timeout,
@@ -154,26 +167,23 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	return s, nil
 }
 
-// Handler builds the main HTTP handler (query APIs, remote write, Loki push, OTLP/HTTP).
+// Handler serves the main listener's routes: all of them without an admin
+// listener.
 func (s *Server) Handler() http.Handler {
-	mux := http.NewServeMux()
+	main, _ := s.Handlers()
+	return main
+}
+
+// Handlers returns the routes of the main and of the admin listener. admin
+// is nil when OBSD_ADMIN_LISTEN is not set.
+func (s *Server) Handlers() (main, admin http.Handler) {
+	rt := adminport.New(s.adminListen)
+	mux := rt.Main
 	wrap := s.tenants.Middleware
 	pa := &prom.API{Engine: s.PromQL, Ingest: s.Ingest, Log: s.log, Retention: s.cfg.Retain.Metrics, Version: Version}
 	s.registerScraperAndRuler(mux, pa)
 	la := &loki.API{Engine: s.LogQL, Ingest: s.Ingest, Version: Version}
-	if s.cfg.HasRole("ingest") {
-		pa.RegisterWrite(mux, wrap)
-		la.RegisterWrite(mux, wrap)
-		otlp := (&ingest.OTLP{Svc: s.Ingest, Tenants: s.tenants}).HTTPHandler()
-		mux.Handle("/otlp/", wrap(http.StripPrefix("/otlp", otlp)))
-		mux.Handle("/api/v1/otlp/", wrap(http.StripPrefix("/api/v1/otlp", otlp)))
-		// Split mode: queriers read the not yet flushed rows from here. It is
-		// an internal endpoint; keep it off networks clients can reach.
-		mux.HandleFunc("POST /internal/v1/hot", s.serveHot)
-		mux.HandleFunc("POST /internal/v1/ingest/metrics", s.servePeerMetrics)
-		mux.HandleFunc("POST /internal/v1/ingest/logs", s.servePeerLogs)
-		mux.HandleFunc("POST /internal/v1/ingest/traces", s.servePeerTraces)
-	}
+	s.registerWrite(mux, pa, la)
 	if s.cfg.HasRole("query") {
 		qwrap := s.queryGate(wrap)
 		pa.RegisterRead(mux, qwrap)
@@ -181,58 +191,30 @@ func (s *Server) Handler() http.Handler {
 		ja := &jaeger.API{Engine: s.Traces, DefaultWindow: 24 * time.Hour, SearchLimit: s.cfg.Traces.SearchLimit}
 		ja.Register(mux, qwrap, "", "/jaeger")
 	}
-	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, r *http.Request) {
-		if !s.ready.Load() {
-			http.Error(w, "not ready", http.StatusServiceUnavailable)
-			return
-		}
-		if err := s.Store.Failed(); err != nil {
-			http.Error(w, err.Error(), http.StatusServiceUnavailable)
-			return
-		}
-		w.Write([]byte("ready\n"))
-	})
-	mux.HandleFunc("GET /-/ready", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ready\n")) })
-	// A failed hot buffer never recovers in place: report unhealthy so a
-	// liveness probe restarts the process and WAL replay recovers the writes.
-	mux.HandleFunc("GET /-/healthy", func(w http.ResponseWriter, r *http.Request) {
-		if err := s.Store.Failed(); err != nil {
-			http.Error(w, err.Error(), http.StatusServiceUnavailable)
-			return
-		}
-		w.Write([]byte("healthy\n"))
-	})
-	mux.HandleFunc("GET /metrics", s.metrics)
-	mux.HandleFunc("GET /api/v1/status/lake", func(w http.ResponseWriter, r *http.Request) {
-		st, err := s.Store.Stats(r.Context())
-		if err != nil {
-			http.Error(w, err.Error(), 500)
-			return
-		}
-		apiutil.WriteJSON(w, 200, map[string]any{"preset": s.cfg.Preset, "tables": st, "hot_bytes": s.Store.HotBytes(), "hot_rows": s.Store.HotRows()})
-	})
-	if s.cfg.HasRole("ingest") {
-		mux.HandleFunc("POST /api/v1/admin/flush", func(w http.ResponseWriter, r *http.Request) {
-			if err := s.Store.Flush(r.Context()); err != nil {
-				http.Error(w, err.Error(), 500)
-				return
-			}
-			w.WriteHeader(http.StatusNoContent)
-		})
+	s.registerHealth(rt)
+	s.registerAdmin(rt.Admin)
+	// Copies of the admin and write routes tell the guard what a request needs.
+	adminOnly, writeOnly := http.NewServeMux(), http.NewServeMux()
+	s.registerAdmin(adminOnly)
+	s.registerWrite(writeOnly, pa, la)
+	classify := access.Classifier(adminOnly, writeOnly)
+	if rt.Split() {
+		admin = s.recoverer(s.access.Guard(classify, rt.Admin))
 	}
-	if s.cfg.HasRole("compact") {
-		mux.HandleFunc("POST /api/v1/admin/compact", func(w http.ResponseWriter, r *http.Request) {
-			if err := s.maintain(r.Context(), true); err != nil {
-				http.Error(w, err.Error(), 500)
-				return
-			}
-			w.WriteHeader(http.StatusNoContent)
-		})
+	return s.recoverer(s.access.Guard(classify, mux)), admin
+}
+
+// registerWrite serves the ingest APIs.
+func (s *Server) registerWrite(mux *http.ServeMux, pa *prom.API, la *loki.API) {
+	if !s.cfg.HasRole("ingest") {
+		return
 	}
-	if s.backupDir != "" {
-		mux.HandleFunc("POST /api/v1/admin/backup", s.serveBackup)
-	}
-	return s.recoverer(mux)
+	wrap := s.tenants.Middleware
+	pa.RegisterWrite(mux, wrap)
+	la.RegisterWrite(mux, wrap)
+	otlp := (&ingest.OTLP{Svc: s.Ingest, Tenants: s.tenants}).HTTPHandler()
+	mux.Handle("/otlp/", wrap(http.StripPrefix("/otlp", otlp)))
+	mux.Handle("/api/v1/otlp/", wrap(http.StripPrefix("/api/v1/otlp", otlp)))
 }
 
 func (s *Server) recoverer(h http.Handler) http.Handler {
@@ -353,21 +335,22 @@ func (s *Server) Run(ctx context.Context) error {
 		servers = append(servers, srv)
 		g.Go(func() error {
 			s.log.Info("listening", "server", name, "addr", addr)
-			if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			if err := s.access.ListenAndServe(srv); err != nil {
 				return fmt.Errorf("%s: %w", name, err)
 			}
 			return nil
 		})
 	}
-	serve("http", s.cfg.Server.HTTPListen, s.Handler())
+	main, admin := s.Handlers()
+	serve("http", s.cfg.Server.HTTPListen, main)
 	var gs *grpc.Server
 	if s.cfg.HasRole("ingest") {
 		otlp := &ingest.OTLP{Svc: s.Ingest, Tenants: s.tenants}
 		if s.cfg.Server.OTLPHTTPListen != "" {
-			serve("otlp-http", s.cfg.Server.OTLPHTTPListen, s.recoverer(s.tenantlessOTLP(otlp)))
+			serve("otlp-http", s.cfg.Server.OTLPHTTPListen, s.recoverer(s.access.Guard(access.Always(access.Write), s.tenantlessOTLP(otlp))))
 		}
 		if s.cfg.Server.OTLPGRPCListen != "" {
-			gs = grpc.NewServer(grpc.MaxRecvMsgSize(int(s.cfg.Ingest.MaxRequestBytes)))
+			gs = grpc.NewServer(append(s.access.GRPCOptions(), grpc.MaxRecvMsgSize(int(s.cfg.Ingest.MaxRequestBytes)))...)
 			otlp.RegisterGRPC(gs)
 			lis, err := net.Listen("tcp", s.cfg.Server.OTLPGRPCListen)
 			if err != nil {
@@ -385,6 +368,9 @@ func (s *Server) Run(ctx context.Context) error {
 				return nil
 			})
 		}
+	}
+	if admin != nil { // last, so that it is the last to shut down: peers still read hot data
+		serve("admin", s.adminListen, admin)
 	}
 	if s.cfg.HasRole("compact") {
 		g.Go(func() error { return s.compactLoop(gctx) })
