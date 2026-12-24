@@ -98,6 +98,10 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	if err != nil {
 		return nil, err
 	}
+	spanOpt, spanOn, err := spanMetricsFromEnv(cfg, log)
+	if err != nil {
+		return nil, err
+	}
 	st, err := store.Open(ctx, cfg, log)
 	if err != nil {
 		return nil, err
@@ -109,6 +113,10 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	}
 	s.querySlots = make(chan struct{}, qn)
 	s.Ingest = ingest.NewService(cfg, st, log)
+	if spanOn {
+		s.Ingest.SpanMetrics = ingest.NewSpanMetrics(s.Ingest.Metrics, spanOpt)
+		log.Info("span metrics on", "settings", spanOpt.String())
+	}
 	if cfg.HasRole("ingest") && peerFwdOn {
 		s.Ingest.Router = ingest.NewRouter(st, peerFwdTimeout, log)
 	}
@@ -326,6 +334,7 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	}
 	writeRuntimeMetrics(&p.b)
 	s.writeDuckDBMemory(r.Context(), &p.b)
+	s.spanMetricsText(&p)
 	p.header("obsd_build_info", "Build information.", "gauge")
 	fmt.Fprintf(&p.b, "obsd_build_info{version=%q,preset=%q} 1\n", Version, s.cfg.Preset)
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
@@ -370,6 +379,12 @@ func (s *Server) Run(ctx context.Context) error {
 			})
 		}
 		g.Go(func() error { return s.flushLoop(gctx) })
+		if s.Ingest.SpanMetrics != nil {
+			g.Go(func() error {
+				s.Ingest.SpanMetrics.Run(gctx)
+				return nil
+			})
+		}
 	}
 	if s.cfg.HasRole("compact") {
 		g.Go(func() error { return s.compactLoop(gctx) })
@@ -408,6 +423,7 @@ func (s *Server) Run(ctx context.Context) error {
 		return nil
 	})
 	err := g.Wait()
+	s.Ingest.SpanMetrics.Write(time.Now()) // no request can add spans now
 	s.log.Info("shutting down, flushing hot data")
 	cctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()

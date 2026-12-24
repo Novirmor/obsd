@@ -22,6 +22,7 @@ the status, how to choose a setup and the limitations.
 ## Developing obsd
 
 - [Roadmap](roadmap.md): direction, priorities and the planned stages.
+- [0.4.0 plan](v0.4.0-plan.md): span metrics, access control and Helm.
 - [Split multi-ingester and HA plan](split-ha-plan.md): Valkey shared WAL,
   exact-once orphan takeover, consistent-hash peer forwarding and querier
   wait-and-retry design.

@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Span metrics:** `OBSD_SPAN_METRICS=on` counts calls, errors and durations
+  per service and span name from the stored traces, with the names and labels
+  of the OpenTelemetry span metrics connector, for PromQL and ruler alerts.
+  Off by default. See [docs/configuration.md](docs/configuration.md#span-metrics)
+  and the example rules in [examples/ruler](examples/ruler/span-rules.yml).
+
 ### Performance
 - **Read queries load the DuckLake catalog once:** each query now runs in one transaction, instead of loading the catalog state to prepare and again to execute. Dashboard panels over 20 small files take about 4 to 7% less time (workstation, 8 alternating runs per build, medians: log count 16.0 → 14.9 ms, traces by service 23.8 → 22.3 ms, by span tag 24.1 → 23.0 ms). Under a fixed ingest rate (`task perf:steady`, 4 passes) the dashboard median goes from 23.5 to 22.7 ms and the p95 from 35.8 to 34.6 ms, better in every pass.
 - **Faster metric flushes:** a flush sorts by one precomputed series rank

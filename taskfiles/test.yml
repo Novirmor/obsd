@@ -141,7 +141,7 @@ tasks:
     cmds:
       - defer: { task: e2e-down }
       - task: ':dev:image'
-      - "{{.COMPOSE}} -p obs-e2e up -d --wait rustfs obsd"
+      - "{{.COMPOSE}} -f test/e2e/docker-compose.spanmetrics.yml -p obs-e2e up -d --wait rustfs obsd"
       - go test -count=1 -v -timeout 10m ./test/e2e
 
   e2e-split:

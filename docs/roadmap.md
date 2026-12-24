@@ -43,24 +43,27 @@ minor versions, and there is no support commitment.
   `query` scaling, local WAL crash recovery, write backpressure, and L1–L5
   verification.
 
-## Next (`v0.4.0`): signals that work together
+## Next (`v0.4.0`): span metrics and secure deployment
 
-- **Span metrics:** request counts, errors and durations per service, computed
-  from stored traces and queryable with PromQL, without a separate collector.
-- **Trace alerting:** ruler rules over those metrics.
+Details and acceptance criteria: [v0.4.0-plan.md](v0.4.0-plan.md).
 
-## Then (`v0.5.0`): secure deployment
-
-- **A separate admin listener** for `/internal/*`, `/api/v1/admin/*` and
-  `/metrics`, so the public port serves only ingest and queries.
-- **TLS and access tokens** for writes, reads and traffic between nodes.
-- **Backup schedule and metric,** so a missing backup can raise an alert.
+- **Span metrics:** request counts, errors and durations per service from
+  ingested traces, queryable with PromQL and usable in ruler alerts.
+- **Access control:** a separate admin listener, TLS, and tokens for writes,
+  reads and traffic between nodes.
 - **Helm chart** for standalone and split.
+
+## Then (`v0.5.0`): easier operation
+
+- **Grafana dashboards** for services, logs, traces and obsd itself, with
+  links between the signals.
+- **Automatic backups:** a schedule, removal of old copies, and a metric that
+  can raise an alert when a backup is missing.
 
 ## Later: performance & scale
 
-Deferred until the features above are done, together with the VPS
-measurements this work needs.
+A first round is done ([results](perf-0.4.0.md#round-results)); the rest, and
+the VPS measurements it needs, wait until the features above are done.
 
 - **Smooth mixed-dashboard tail latency under maximum-rate ingest** in both
   standalone and split modes. In standalone, queries compete with ingest for
@@ -72,5 +75,5 @@ measurements this work needs.
 
 ## Not planned right now
 
-- Managed multi-tenant SaaS control plane or built-in user management (until
-  `v0.5.0`, use a reverse proxy for authentication and TLS).
+- Managed multi-tenant SaaS control plane or built-in user management (use a
+  reverse proxy; until `v0.4.0` also for TLS and tokens).

@@ -1,0 +1,12 @@
+# e2e overlay on deploy/compose/docker-compose.yml (paths are relative to that
+# file): span metrics and an in-process ruler with the rules of examples/ruler.
+services:
+  obsd:
+    command: ["-config", "/etc/obsd/compose.yaml", "-roles", "ingest,query,compact,rule", "-rule-config", "/etc/obsd/ruler.yml"]
+    environment:
+      OBSD_SPAN_METRICS: "on"
+      OBSD_SPAN_METRICS_INTERVAL: 1s
+    volumes:
+      - ../../examples/ruler/ruler.yml:/etc/obsd/ruler.yml:ro
+      - ../../examples/ruler/rules.yml:/etc/obsd/rules.yml:ro
+      - ../../examples/ruler/span-rules.yml:/etc/obsd/span-rules.yml:ro

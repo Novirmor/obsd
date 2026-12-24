@@ -61,6 +61,9 @@ prefixes. These are existing interfaces, not interchangeable aliases.
 | `OBSD_RULE_QUERY_URL` | unset | Remote Prometheus HTTP API base URL queried by `-roles rule` (required for standalone `-roles rule`; optional override when combined with `query`). |
 | `OBSD_RULE_EXTERNAL_URL` | `http://localhost:9090` | External URL included in Alertmanager notifications sent by the ruler. |
 | `OBSD_RULE_TENANT` | `auth.default_tenant` | Tenant ID used by the ruler for rule queries and recording rule writes. |
+| `OBSD_SPAN_METRICS` | `off` | `on`: count the stored spans and write them as [span metrics](configuration.md#span-metrics). Acts on nodes with the `ingest` role. |
+| `OBSD_SPAN_METRICS_INTERVAL` | `15s` | Time between two writes of the span metrics, at least `1s`. |
+| `OBSD_SPAN_METRICS_LIMIT` | `1000` | Combinations of service, span name, kind and status counted per tenant and node. Each is 20 series. Spans past the limit count under one series with `otel_metric_overflow="true"`. |
 
 ## Diagnostics and experiments
 

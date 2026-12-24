@@ -3,6 +3,7 @@ global:
 
 rule_files:
   - /etc/obsd/rules.yml
+  - /etc/obsd/span-rules.yml
 
 alerting:
   alertmanagers:

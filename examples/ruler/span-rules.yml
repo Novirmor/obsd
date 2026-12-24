@@ -1,0 +1,26 @@
+# Alerts on span metrics (OBSD_SPAN_METRICS=on): requests, errors and
+# durations counted from the traces obsd stores.
+groups:
+  - name: span_metrics
+    interval: 15s
+    rules:
+      - record: service:span_errors:ratio_rate5m
+        expr: |
+          sum by (service_name) (rate(traces_span_metrics_calls_total{status_code="STATUS_CODE_ERROR"}[5m]))
+            / sum by (service_name) (rate(traces_span_metrics_calls_total[5m]))
+      - alert: ServiceSpanErrors
+        expr: service:span_errors:ratio_rate5m > 0.05
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service_name }}: {{ $value | humanizePercentage }} of its spans failed"
+      - alert: ServiceSpansSlow
+        expr: |
+          histogram_quantile(0.95, sum by (service_name, le) (
+            rate(traces_span_metrics_duration_milliseconds_bucket{span_kind="SPAN_KIND_SERVER"}[5m]))) > 1000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service_name }}: the p95 of server spans is {{ $value }} ms"
