@@ -34,6 +34,7 @@ whether the change also needs L3 or L4. Levels and suites:
 | `internal/server/` | `task test:integration` | L3 `task test:l3`; L4 `test:e2e`, and `test:e2e-split` for role or split changes |
 | `cmd/obsd/`, `internal/config/`, `internal/envvar/` | `task test:unit` | L3 `task test:l3` |
 | `Dockerfile`, `deploy/compose/`, `deploy/config/` | none | L4 `test:e2e`, `test:e2e-split` |
+| `deploy/helm/` | `uv run --no-project python tools/checkchart.py` | L4 `test:helm` |
 | `examples/` | start the stack, then `examples/smoke.sh` | none |
 | `internal/testutil/` | `task test:integration` | none |
 | `Taskfile.yml`, `taskfiles/` | `go test ./test/taskfile/`, then the changed task itself | the level the task belongs to |

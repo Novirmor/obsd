@@ -1,0 +1,10 @@
+apiVersion: v2
+name: obsd
+description: Metrics, logs and traces in one store, with the Prometheus, Loki and Jaeger APIs
+type: application
+# Both versions follow internal/server.Version (tools/checkchart.py).
+version: 0.3.0
+appVersion: "0.3.0"
+kubeVersion: ">=1.27.0-0"
+home: https://github.com/Novirmor/obsd
+sources: [https://github.com/Novirmor/obsd]

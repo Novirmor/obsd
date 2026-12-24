@@ -1,0 +1,14 @@
+{{- $name := include "obsd.fullname" . -}}
+{{- $write := ternary (printf "%s-ingester" $name) $name (eq .Values.mode "split") -}}
+{{- $read := ternary (printf "%s-querier" $name) $name (eq .Values.mode "split") -}}
+{{- $scheme := include "obsd.scheme" . -}}
+obsd {{ .Chart.AppVersion }}, {{ .Values.mode }} mode.
+
+Write (remote write, Loki push): {{ $scheme }}://{{ $write }}.{{ .Release.Namespace }}.svc:9090
+Write (OTLP): port 4317 for gRPC, 4318 for HTTP, on the same host
+Read (Prometheus, Loki, Jaeger): {{ $scheme }}://{{ $read }}.{{ .Release.Namespace }}.svc:9090
+
+Metrics and admin routes are on port 9091 of each pod.
+{{- if not .Values.tokens.existingSecret }}
+Every client that reaches these ports can read and write: set tokens.existingSecret and tls.existingSecret, or restrict access with a NetworkPolicy.
+{{- end }}

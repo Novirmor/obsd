@@ -17,6 +17,7 @@ tasks:
       - uv run --no-project python tools/checklinks.py
       - uv run --no-project python tools/checkdocs.py
       - uv run --no-project python tools/checkgodfiles.py
+      - uv run --no-project python tools/checkchart.py
       - actionlint
 
   l2:
@@ -54,6 +55,7 @@ tasks:
         run_suite "test:e2e-redis-secure" task test:e2e-redis-secure
         run_suite "test:e2e-ha" task test:e2e-ha
         run_suite "test:e2e-ha-secure" task test:e2e-ha-secure
+        run_suite "test:helm" task test:helm
         if [ ! -x bin/prometheus ]; then task test:prometheus; fi
         run_suite "test:correctness" task test:correctness
         run_suite "test:fuzz" task test:fuzz
@@ -184,6 +186,11 @@ tasks:
     desc: Build the image and run the HA chaos test with TLS and tokens and admin listeners
     cmds:
       - uv run --no-project python test/e2e/split_ha.py --secure
+
+  helm:
+    desc: Build the image and install the Helm chart in both modes on a throwaway kind cluster
+    cmds:
+      - uv run --no-project python test/helm/kind.py
 
   e2e-down:
     desc: Tear down the e2e compose projects and their volumes

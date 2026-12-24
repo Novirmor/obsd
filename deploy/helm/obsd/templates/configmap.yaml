@@ -1,0 +1,10 @@
+{{- include "obsd.validate" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "obsd.fullname" . }}
+  labels:
+    {{- include "obsd.labels" (dict "root" . "component" "config") | nindent 4 }}
+data:
+  obsd.yaml: |
+    {{- include "obsd.config" . | nindent 4 }}

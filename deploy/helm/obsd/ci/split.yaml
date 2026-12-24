@@ -1,0 +1,24 @@
+# Every option of split mode on: two ingesters, TLS and tokens. The Secrets
+# and backends come from test/helm/backends.yaml and test/helm/kind.py.
+mode: split
+config:
+  ingest: {flush_interval: 15s}
+s3:
+  bucket: obsd
+  endpoint: rustfs:9000
+  useSSL: false
+  createBucket: true
+  existingSecret: obsd-s3
+postgres: {existingSecret: obsd-postgres}
+valkey: {address: "valkey:6379"}
+tls: {existingSecret: obsd-tls, privateCA: true}
+tokens: {existingSecret: obsd-tokens}
+ingester:
+  replicas: 2
+  persistence: {size: 1Gi}
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+querier:
+  replicas: 2
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}

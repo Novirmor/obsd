@@ -23,6 +23,10 @@ All notable changes to this project will be documented in this file.
   `OBSD_ADMIN_TOKEN_FILE` hold separate tokens, which can be tied to a tenant
   and replaced without a restart. Off by default. See
   [docs/configuration.md](docs/configuration.md#tokens).
+- **Helm chart:** `deploy/helm/obsd` installs obsd on Kubernetes in standalone
+  or split mode, with TLS and tokens from Secrets. See
+  [docs/helm.md](docs/helm.md). `examples/smoke.sh` accepts tokens through
+  `READ_TOKEN` and `WRITE_TOKEN`.
 
 ### Performance
 - **Read queries load the DuckLake catalog once:** each query now runs in one transaction, instead of loading the catalog state to prepare and again to execute. Dashboard panels over 20 small files take about 4 to 7% less time (workstation, 8 alternating runs per build, medians: log count 16.0 → 14.9 ms, traces by service 23.8 → 22.3 ms, by span tag 24.1 → 23.0 ms). Under a fixed ingest rate (`task perf:steady`, 4 passes) the dashboard median goes from 23.5 to 22.7 ms and the p95 from 35.8 to 34.6 ms, better in every pass.
