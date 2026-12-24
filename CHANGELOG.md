@@ -23,6 +23,10 @@ All notable changes to this project will be documented in this file.
   `OBSD_ADMIN_TOKEN_FILE` hold separate tokens, which can be tied to a tenant
   and replaced without a restart. Off by default. See
   [docs/configuration.md](docs/configuration.md#tokens).
+- **Automatic backups:** `OBSD_BACKUP_INTERVAL` writes backups on a schedule
+  and `OBSD_BACKUP_KEEP` limits how many stay.
+  `obsd_backup_last_success_timestamp_seconds` lets an alert tell when one is
+  missing. Off by default. See [docs/backup.md](docs/backup.md#automatic-backups).
 - **Helm chart:** `deploy/helm/obsd` installs obsd on Kubernetes in standalone
   or split mode, with TLS and tokens from Secrets. See
   [docs/helm.md](docs/helm.md). `examples/smoke.sh` accepts tokens through

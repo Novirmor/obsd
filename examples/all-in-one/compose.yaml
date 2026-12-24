@@ -27,6 +27,8 @@ services:
     ports: ["9090:9090", "4317:4317", "4318:4318"]
     environment:
       OBSD_RULE_EXTERNAL_URL: http://localhost:9090
+      OBSD_BACKUP_DIR: /data/backups # same volume: see docs/backup.md
+      OBSD_BACKUP_INTERVAL: 24h
     volumes:
       - obsd-data:/data
       - ./obsd.yaml:/etc/obsd/example.yaml:ro
