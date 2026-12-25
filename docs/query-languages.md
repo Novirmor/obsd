@@ -40,7 +40,7 @@ Verification:
 | Pipeline | label filters (string, number, duration, bytes, combined with `and`/`or`/`,`), `line_format`, `label_format`, `drop`, `keep`, `decolorize`, `unwrap` (incl. `duration()`, `bytes()`) |
 | Range aggregations | `count_over_time`, `rate`, `bytes_over_time`, `bytes_rate`, `sum/avg/min/max/first/last/stddev/stdvar/quantile_over_time`, `rate_counter`, `absent_over_time`, plus `offset` and `by`/`without` on unwrapped aggregations |
 | Outer expressions | `sum`, `avg`, `min`, `max`, `count`, `stddev`, `stdvar`, `topk`, `bottomk`, `sort`, `sort_desc` (`by`/`without`), arithmetic and comparison operators (`bool`), `and`/`or`/`unless`, `vector()`, `label_replace` |
-| APIs | `query`, `query_range`, `labels`, `label/<name>/values`, `series`, `index/stats`, `index/volume(_range)`, `push` (protobuf+snappy, JSON); stubs for `detected_fields`, `detected_labels`, `patterns` |
+| APIs | `query`, `query_range`, `labels`, `label/<name>/values`, `series`, `index/stats`, `index/volume(_range)`, `push` (protobuf+snappy, JSON), `detected_labels`, `detected_fields`, `detected_field/<name>/values`; stub for `patterns` |
 
 Three things to know about how logs are queried:
 - **Fast path:** `count_over_time`, `rate`, `bytes_*` with only line filters (and `drop __error__`) are computed entirely in DuckDB. A wrapping `sum by (...)` is folded into the SQL grouping. Other metric queries fetch matching lines, run the pipeline in Go, and are capped by `logql.max_metric_lines`.

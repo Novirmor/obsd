@@ -128,6 +128,8 @@ type evaluator struct {
 	sn     *store.Snapshot
 	tenant string
 	stats  Stats
+
+	markStream bool // set Line.stream
 }
 
 func q(s string) sqlb.SQL { return sqlb.Str(s) }

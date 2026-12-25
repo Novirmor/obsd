@@ -39,6 +39,16 @@ func (p *page) next(last int64, atLast int, forward bool) {
 	}
 }
 
+func nameSet(names []any) map[string]bool {
+	out := make(map[string]bool, len(names))
+	for _, n := range names {
+		if s, ok := n.(string); ok {
+			out[s] = true
+		}
+	}
+	return out
+}
+
 // scan streams matching lines in order, calling fn until it returns false.
 // Each page starts at the time of the last line read instead of skipping all
 // lines before it, so reading n lines costs n and not n², and the lake prunes
@@ -83,6 +93,9 @@ func (ev *evaluator) scan(le *LogExpr, pushed []*LineFilter, fromNs, toNs int64,
 			l := &Line{Ts: ts, Body: body, Labels: make(map[string]string, len(lk)+len(ak))}
 			toLabels(ak, av, l.Labels)
 			toLabels(lk, lv, l.Labels)
+			if ev.markStream {
+				l.stream = nameSet(lk)
+			}
 			if !stop && !fn(l) {
 				stop = true
 			}

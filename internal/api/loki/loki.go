@@ -73,12 +73,9 @@ func (a *API) RegisterRead(mux *http.ServeMux, wrap func(http.Handler) http.Hand
 	h("/loki/api/v1/index/stats", a.stats)
 	h("/loki/api/v1/index/volume", a.volume)
 	h("/loki/api/v1/index/volume_range", a.volume)
-	h("/loki/api/v1/detected_labels", func(w http.ResponseWriter, r *http.Request) {
-		apiutil.WriteJSON(w, 200, map[string]any{"detectedLabels": []any{}})
-	})
-	h("/loki/api/v1/detected_fields", func(w http.ResponseWriter, r *http.Request) {
-		apiutil.WriteJSON(w, 200, map[string]any{"fields": []any{}, "limit": 1000})
-	})
+	h("/loki/api/v1/detected_labels", a.detectedLabels)
+	h("/loki/api/v1/detected_fields", a.detectedFields)
+	h("/loki/api/v1/detected_field/{name}/values", a.detectedFieldValues)
 	h("/loki/api/v1/patterns", func(w http.ResponseWriter, r *http.Request) { ok(w, []any{}) })
 	h("/loki/api/v1/format_query", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := logql.Parse(r.FormValue("query")); err != nil {
