@@ -1,12 +1,10 @@
 version: "2"
 
-# Performance gate for the Go tree, not a general style lint.
-#
-# `task lint` runs only checks that find wasted work (allocations, copies,
-# formatting in hot paths) or slice/resource bugs. The default golangci-lint
-# set reports 61 pre-existing findings here (50 are errcheck on deferred
-# Close calls), so a general gate would need a cleanup pass first; this one
-# is meant to stay green and catch new hot-path regressions.
+# Three gates in one: correctness (ignored errors, leaked rows and bodies,
+# lost contexts), security (gosec) and performance (wasted work, complexity).
+# It stays green: a finding is fixed, or gets a //nolint with its reason where
+# it stands. A rule is turned off here only when it is wrong for the whole
+# repository, also with a reason.
 #
 # The production configuration is built with -tags duckdb_arrow, so the
 # linter must see the same files (grouped_rate.go, remotehot.go, ...).
@@ -18,6 +16,21 @@ run:
 linters:
   default: none
   enable:
+    # correctness
+    - bodyclose     # HTTP response bodies that are never closed
+    - errcheck      # ignored errors
+    - errorlint     # == and %v on errors that may be wrapped
+    - govet
+    - ineffassign
+    - nilerr        # returns nil although an error was found
+    - noctx         # requests and statements without a context
+    - rowserrcheck  # sql.Rows read without checking Err
+    - sqlclosecheck # sql.Rows and Stmt never closed
+    - staticcheck
+    - unused
+    # security
+    - gosec
+    # performance and complexity
     - fatcontext    # context.With* inside loops: one allocation per iteration
     - gocognit      # cognitive complexity <= 30
     - gocritic      # the performance tag only (see settings)
@@ -28,6 +41,26 @@ linters:
     - unconvert     # redundant conversions (they can block optimizations)
     - wastedassign  # assignments overwritten before use (often dead work)
   settings:
+    errcheck:
+      # Nothing can be done about these: the resource was only read, the
+      # transaction is already lost, or the client is gone. A Close that ends
+      # a write is not in this list.
+      exclude-functions:
+        - (io.ReadCloser).Close
+        - (net/http.ResponseWriter).Write
+        - (*database/sql.Conn).Close
+        - (*database/sql.Rows).Close
+        - (*database/sql.Tx).Rollback
+        - (*github.com/novirmor/obsd/internal/store.Rows).Close
+        - (*github.com/redis/go-redis/v9.Client).Close
+    gosec:
+      excludes:
+        - G104 # ignored errors: errcheck covers them
+        - G115 # integer conversions: all reviewed for 0.5.0; range checks sit
+               # where a client picks the value, the rest are bit casts and codecs
+        - G304 # file paths come from the operator's configuration
+        - G404 # math/rand spreads retries and generates test data, no secrets
+        - G704 # request URLs come from the operator's configuration
     gocognit:
       min-complexity: 31
     gocyclo:
@@ -59,15 +92,15 @@ linters:
       for-loops: false
 
   exclusions:
-    presets: [std-error-handling, common-false-positives]
+    presets: [common-false-positives]
     rules:
-      # Test helpers are not hot paths; keep the gate about production code.
+      # Tests are not hot paths, have no attackers, and end with their context.
       - path: (.+)_test\.go
-        linters: [gocritic, prealloc, perfsprint, gocyclo, gocognit]
+        linters: [gocritic, prealloc, perfsprint, gocyclo, gocognit, errcheck, gosec, noctx]
       # The replay/bench tools are measurement code, not the served binary.
       - path: ^cmd/(obsbench|obsgen|obsgolden|obsinterop)/
-        linters: [gocritic, prealloc, perfsprint, gocyclo, gocognit]
+        linters: [gocritic, prealloc, perfsprint, gocyclo, gocognit, gosec, noctx]
       - path: ^test/
-        linters: [gocritic, prealloc, perfsprint, gocyclo, gocognit]
+        linters: [gocritic, prealloc, perfsprint, gocyclo, gocognit, gosec, noctx]
       - path: ^internal/testutil/
-        linters: [gocritic, prealloc, perfsprint, gocyclo, gocognit]
+        linters: [gocritic, prealloc, perfsprint, gocyclo, gocognit, gosec]

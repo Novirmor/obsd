@@ -21,7 +21,7 @@ func countSamples(t *testing.T, s *Store) int {
 	}
 	defer sn.Release()
 	var n int
-	if err := s.DB.QueryRow("SELECT count(*) FROM " + sn.From(MetricsSamples).String()).Scan(&n); err != nil {
+	if err := s.DB.QueryRow("SELECT count(*) FROM " + sn.From(t.Context(), MetricsSamples).String()).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n

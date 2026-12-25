@@ -3,10 +3,10 @@ package promql
 // Selectors: series and sample CTEs, vector, matrix and subquery selectors.
 
 import (
-	"context"
 	"fmt"
 	"time"
 
+	prommodel "github.com/prometheus/common/model"
 	"github.com/prometheus/prometheus/model/labels"
 	"github.com/prometheus/prometheus/promql/parser"
 
@@ -38,7 +38,7 @@ func seriesConditions(tenant string, ms []*labels.Matcher, lo, hi int64) []sqlb.
 	)
 	for _, m := range ms {
 		col := sqlb.Fmt("prom_get(labels, %s)", strLit(m.Name))
-		if m.Name == labels.MetricName {
+		if m.Name == prommodel.MetricNameLabel {
 			col = sqlb.Fmt("metric_name")
 		}
 		conds = append(conds, matcherSQL(m, col))
@@ -50,7 +50,7 @@ func seriesConditions(tenant string, ms []*labels.Matcher, lo, hi int64) []sqlb.
 func (c *compiler) seriesCTE(ms []*labels.Matcher, lo, hi int64) sqlb.SQL {
 	conds := seriesConditions(c.tenant, ms, lo, hi)
 	return c.add(sqlb.Fmt("SELECT series_id AS k, any_value(labels) AS labels FROM %s WHERE %s GROUP BY series_id",
-		c.sn.From(store.MetricsSeries), sqlb.Join(conds, " AND ")))
+		c.sn.From(c.ctx, store.MetricsSeries), sqlb.Join(conds, " AND ")))
 }
 
 func sampleConditions(tenant string, ms []*labels.Matcher, lo, hi int64) []sqlb.SQL {
@@ -59,7 +59,7 @@ func sampleConditions(tenant string, ms []*labels.Matcher, lo, hi int64) []sqlb.
 		sqlb.Fmt("ts > %s AND ts <= %s", tsLit(lo), tsLit(hi)),
 	}
 	for _, m := range ms {
-		if m.Name == labels.MetricName {
+		if m.Name == prommodel.MetricNameLabel {
 			conds = append(conds, matcherSQL(m, sqlb.Fmt("metric_name")))
 		}
 	}
@@ -69,7 +69,7 @@ func sampleConditions(tenant string, ms []*labels.Matcher, lo, hi int64) []sqlb.
 // metricOf returns the metric name an equality matcher fixes, or "".
 func metricOf(ms []*labels.Matcher) string {
 	for _, m := range ms {
-		if m.Name == labels.MetricName && m.Type == labels.MatchEqual {
+		if m.Name == prommodel.MetricNameLabel && m.Type == labels.MatchEqual {
 			return m.Value
 		}
 	}
@@ -81,7 +81,7 @@ func (c *compiler) samplesCTE(ms []*labels.Matcher, ser sqlb.SQL, lo, hi int64) 
 	conds := sampleConditions(c.tenant, ms, lo, hi)
 	conds = append(conds, sqlb.Fmt("series_id IN (SELECT k FROM %s)", ser))
 	return c.add(sqlb.Fmt("SELECT series_id AS k, epoch_ms(ts) AS st, value AS v FROM %s WHERE %s",
-		c.sn.FromSince(context.Background(), store.MetricsSamples, lo*int64(time.Millisecond), store.RemoteFilter{Tenant: c.tenant, Metric: metricOf(ms)}), sqlb.Join(conds, " AND ")))
+		c.sn.FromSince(c.ctx, store.MetricsSamples, lo*int64(time.Millisecond), store.RemoteFilter{Tenant: c.tenant, Metric: metricOf(ms)}), sqlb.Join(conds, " AND ")))
 }
 
 // window returns the data bounds needed to evaluate a selector over tm.

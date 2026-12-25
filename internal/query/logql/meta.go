@@ -147,7 +147,7 @@ func (e *Engine) Stats(ctx context.Context, tenant, selector string, start, end 
 			return err
 		}
 		return e.st.DB.QueryRowContext(ctx, sqlb.Fmt("SELECT count(DISTINCT stream_id), count(*), coalesce(sum(strlen(body)), 0) FROM %s WHERE %s",
-			sn.From(store.Logs, "tenant_id", "ts", "stream_id", "labels", "body"), w).String()).Scan(&st.Streams, &st.Entries, &st.Bytes)
+			sn.From(ctx, store.Logs, "tenant_id", "ts", "stream_id", "labels", "body"), w).String()).Scan(&st.Streams, &st.Entries, &st.Bytes)
 	})
 	st.Chunks = st.Streams
 	return st, err
@@ -166,7 +166,7 @@ func (e *Engine) Volume(ctx context.Context, tenant, selector string, start, end
 			gr = nil
 		}
 		query := sqlb.Fmt("SELECT map_keys(g), map_values(g), sum(strlen(body))::DOUBLE AS b FROM (SELECT %s AS g, body FROM %s WHERE %s) GROUP BY g ORDER BY b DESC LIMIT %s",
-			groupExpr(gr, sqlb.Fmt("labels")), sn.From(store.Logs, "tenant_id", "ts", "stream_id", "labels", "body"), w, sqlb.Int(max(limit, 1)))
+			groupExpr(gr, sqlb.Fmt("labels")), sn.From(ctx, store.Logs, "tenant_id", "ts", "stream_id", "labels", "body"), w, sqlb.Int(max(limit, 1)))
 		rows, err := e.st.Query(ctx, query)
 		if err != nil {
 			return err

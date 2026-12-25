@@ -152,7 +152,7 @@ func udfs() map[string]*udf {
 		fn: func(a []driver.Value) (any, error) {
 			f, err := strconv.ParseFloat(a[0].(string), 64)
 			if err != nil {
-				return nil, nil
+				return nil, nil //nolint:nilerr // text that is no number is SQL NULL
 			}
 			return f, nil
 		},

@@ -93,7 +93,7 @@ func benchRemoteWrite(base string, writers int, duration time.Duration, seriesN,
 					}
 					continue
 				}
-				io.Copy(io.Discard, resp.Body)
+				_, _ = io.Copy(io.Discard, resp.Body)
 				resp.Body.Close()
 				c.done(lat, int64(batch), int64(len(body)))
 			}
@@ -152,7 +152,7 @@ func benchLokiPush(base string, writers int, duration time.Duration, batch int) 
 					}
 					continue
 				}
-				io.Copy(io.Discard, resp.Body)
+				_, _ = io.Copy(io.Discard, resp.Body)
 				resp.Body.Close()
 				c.done(lat, int64(batch), int64(len(body)))
 			}
@@ -172,7 +172,7 @@ func benchOTLPTraces(addr string, writers int, duration time.Duration, spansPerR
 		fmt.Fprintf(os.Stderr, "grpc %s: %v\n", addr, err)
 		return c
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	cl := ptraceotlp.NewGRPCClient(conn)
 	deadline := time.Now().Add(duration)
 	var wg sync.WaitGroup

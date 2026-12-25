@@ -144,10 +144,10 @@ func walCounts(t *testing.T, s *Store) (samples, logs, named int) {
 		t.Fatal(err)
 	}
 	defer sn.Release()
-	if err := s.DB.QueryRowContext(ctx, "SELECT count(*), count(metric_name) FROM "+sn.From(MetricsSamples).String()).Scan(&samples, &named); err != nil {
+	if err := s.DB.QueryRowContext(ctx, "SELECT count(*), count(metric_name) FROM "+sn.From(ctx, MetricsSamples).String()).Scan(&samples, &named); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+sn.From(Logs).String()+" WHERE labels::VARCHAR = '{app=a}' AND attrs::VARCHAR = '{k=v}'").Scan(&logs); err != nil {
+	if err := s.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+sn.From(ctx, Logs).String()+" WHERE labels::VARCHAR = '{app=a}' AND attrs::VARCHAR = '{k=v}'").Scan(&logs); err != nil {
 		t.Fatal(err)
 	}
 	return
@@ -283,7 +283,8 @@ func TestWALTornTail(t *testing.T) {
 
 func TestFlushRequestsSharedChannel(t *testing.T) {
 	s := openTestStore(t)
-	if s.FlushRequests() != s.FlushRequests() {
+	first := s.FlushRequests()
+	if s.FlushRequests() != first {
 		t.Fatal("FlushRequests returned a new channel on the second call")
 	}
 }

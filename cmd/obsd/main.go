@@ -9,13 +9,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	_ "net/http/pprof" // served only on OBSD_PPROF_ADDR, never on the API mux
 	"os"
 	"os/signal"
 	"runtime"
 	"runtime/debug"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/novirmor/obsd/internal/agent"
 	"github.com/novirmor/obsd/internal/config"
@@ -37,7 +37,7 @@ func main() {
 	restore := flag.String("restore", "", "restore this backup directory to the configured catalog and data path, which must not exist yet, and exit")
 	flag.Parse()
 	if *installExt != "" {
-		if err := installExtensions(*installExt); err != nil {
+		if err := installExtensions(context.Background(), *installExt); err != nil {
 			fmt.Fprintln(os.Stderr, "install extensions:", err)
 			os.Exit(1)
 		}
@@ -60,7 +60,10 @@ func main() {
 		}
 	}
 	if *printCfg {
-		printConfig(os.Stdout, cfg)
+		if err := printConfig(os.Stdout, cfg); err != nil {
+			fmt.Fprintln(os.Stderr, "print config:", err)
+			os.Exit(1)
+		}
 		return
 	}
 	log := newLogger(cfg.Log)
@@ -94,7 +97,9 @@ func main() {
 	if addr := os.Getenv("OBSD_PPROF_ADDR"); addr != "" {
 		go func() {
 			log.Info("pprof listening", "addr", addr)
-			if err := http.ListenAndServe(addr, nil); err != nil {
+			// No write timeout: a profile takes as long as its client asked for.
+			srv := &http.Server{Addr: addr, Handler: pprofMux(), ReadHeaderTimeout: 10 * time.Second}
+			if err := srv.ListenAndServe(); err != nil {
 				log.Error("pprof server", "err", err)
 			}
 		}()

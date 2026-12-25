@@ -142,7 +142,7 @@ func (p *parser) parseJSONOrLogfmt(kind string) (Stage, error) {
 		p.next() // flags like --strict / --keep-empty
 	}
 	// Extraction params: label="path", label
-	for p.peek().kind == tIdent && !(p.peekN(1).kind == tOp && (p.peekN(1).val == "|" || p.peekN(1).val == "!=" || p.peekN(1).val == "|=")) {
+	for p.peek().kind == tIdent && (p.peekN(1).kind != tOp || (p.peekN(1).val != "|" && p.peekN(1).val != "!=" && p.peekN(1).val != "|=")) {
 		if ps.Fields == nil {
 			ps.Fields = map[string]string{}
 		}

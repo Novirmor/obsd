@@ -141,7 +141,7 @@ func unmarshal(j, p func([]byte) error, body []byte, isJSON bool) error {
 		err = p(body)
 	}
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrBadRequest, err)
+		return fmt.Errorf("%w: %w", ErrBadRequest, err)
 	}
 	return nil
 }
@@ -177,7 +177,7 @@ func (o *OTLP) handle(fn otlpFn) http.HandlerFunc {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
-			defer gz.Close()
+			defer func() { _ = gz.Close() }()
 			rd = &capReader{r: gz, n: o.Svc.MaxBody * MaxDecodedFactor}
 		}
 		body, err := io.ReadAll(rd)
@@ -214,6 +214,6 @@ func (o *OTLP) handle(fn otlpFn) http.HandlerFunc {
 		} else {
 			w.Header().Set("Content-Type", "application/x-protobuf")
 		}
-		w.Write(out)
+		w.Write(out) // nosemgrep: no-direct-write-to-responsewriter -- protobuf or JSON, never HTML
 	}
 }

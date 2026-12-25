@@ -91,7 +91,7 @@ func TestOversizedLogFlushRollsBackAndRetries(t *testing.T) {
 	}
 	// The pre-flush snapshot still reads the generation from hot.
 	var visible int
-	if err := st.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+sn.From(Logs).String()).Scan(&visible); err != nil {
+	if err := st.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+sn.From(ctx, Logs).String()).Scan(&visible); err != nil {
 		t.Fatal(err)
 	}
 	if visible != 6 {

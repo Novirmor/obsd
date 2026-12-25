@@ -95,7 +95,7 @@ func (d *dictArrowBuf) record() arrow.RecordBatch {
 			vs.Append(l.Value)
 		}
 	}
-	return rb.NewRecord()
+	return rb.NewRecordBatch()
 }
 
 // flushVia makes d's pending entries visible through the open appender app

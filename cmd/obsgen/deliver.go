@@ -67,7 +67,7 @@ func (g *gen) post(url, contentType string, body []byte, hdr map[string]string) 
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return fmt.Errorf("%s: %s %s", url, resp.Status, b)
 	}
-	io.Copy(io.Discard, resp.Body)
+	_, _ = io.Copy(io.Discard, resp.Body)
 	return nil
 }
 

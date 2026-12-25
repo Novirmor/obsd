@@ -34,7 +34,7 @@ var (
 	errWrongClass   = errors.New("this token does not allow this request")
 	errWrongTenant  = errors.New("this token belongs to another tenant")
 	tokenFileEnv    = [...]string{Read: "OBSD_READ_TOKEN_FILE", Write: "OBSD_WRITE_TOKEN_FILE", Admin: "OBSD_ADMIN_TOKEN_FILE"}
-	tokenFileFormat = "one token per line, each optionally followed by a tenant"
+	tokenFileFormat = "one token per line, each optionally followed by a tenant" //nolint:gosec // G101: a description, no token
 )
 
 type digest = [sha256.Size]byte

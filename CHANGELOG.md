@@ -4,6 +4,46 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-25
+
+A security release: update if clients you do not fully trust can send OTLP data.
+The lake schema, the WAL format and the configuration do not change, so 0.4.0
+and 0.4.1 can replace each other.
+
+### Security
+- **A crafted OTLP request could stop obsd.** An exponential histogram with an
+  extreme bucket offset caused a panic, and over gRPC (`:4317`) that ended the
+  process. All versions up to 0.4.0 are affected; only clients that may write
+  could send it. The arithmetic no longer overflows, and the gRPC receiver now
+  answers any panic with an error, as the HTTP one did.
+
+### Fixed
+- **No silently incomplete results after a hot buffer failure:** when buffered
+  rows could not be made visible, obsd refused writes and reported unhealthy,
+  but queries went on without the lost rows. They now fail with the cause until
+  a restart recovers the rows from the WAL.
+- **Canceled queries stop reading from ingesters.** In split mode a querier
+  went on fetching unflushed rows after the client had gone.
+- **Malformed Loki requests get 400,** as from Loki, instead of an answer to the
+  parameters that could be read.
+- **Errors that were dropped are reported:** requests cut off at shutdown,
+  temporary query tables left behind, and a failed `-print-config`.
+
+### Changed
+- **New data, WAL and backup directories are private:** obsd creates them with
+  mode `0750` and WAL files with `0600`, instead of readable for every user on
+  the machine. Existing ones keep their mode. A job that copies backups needs
+  the same user or group.
+- **Release images are signed** from this version on, with their build
+  provenance and a list of their contents (SBOM). See
+  [how to verify one](examples/README.md#verify-an-image).
+- **More checks before a merge:** correctness and security linters
+  (`golangci-lint` with `gosec`), Semgrep, `zizmor` for the workflows, and the
+  versions in `THIRD_PARTY_NOTICES.md`. The security scanners also run weekly.
+  Actions and base images are pinned by hash.
+- Updated `klauspost/compress` to 1.21.0 and the OpenTelemetry `pdata` library
+  to 1.73.0.
+
 ## [0.4.0] - 2026-12-24
 
 Span metrics, access control, a Helm chart, dashboards and automatic backups.

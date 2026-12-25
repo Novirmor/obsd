@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"path/filepath"
@@ -241,7 +242,7 @@ func TestOrphanWALTakeoverExactOnce(t *testing.T) {
 	if rem, _ := rc.SMembers(ctx, redisWALSegsKey("ing-dead")).Result(); len(rem) != 0 {
 		t.Fatalf("dead node segs still present: %v", rem)
 	}
-	if _, err := rc.HGet(ctx, redisIngestersKey, "ing-dead").Result(); err != redis.Nil {
+	if _, err := rc.HGet(ctx, redisIngestersKey, "ing-dead").Result(); !errors.Is(err, redis.Nil) {
 		t.Fatalf("dead node still in obsd:ingesters: err=%v", err)
 	}
 }
@@ -315,7 +316,7 @@ func TestQuerierWaitAndRetryOnTakeoverAndPartialFallback(t *testing.T) {
 		t.Fatalf("qWait.Acquire: %v", err)
 	}
 	var count int
-	if err := qWait.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+sn.From(Logs).String()).Scan(&count); err != nil {
+	if err := qWait.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+sn.From(ctx, Logs).String()).Scan(&count); err != nil {
 		sn.Release()
 		t.Fatalf("qWait query: %v", err)
 	}
@@ -350,7 +351,7 @@ func TestQuerierWaitAndRetryOnTakeoverAndPartialFallback(t *testing.T) {
 		t.Fatalf("qPartial.Acquire: %v", err)
 	}
 	var countP int
-	if err := qPartial.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+snP.From(Logs).String()).Scan(&countP); err != nil {
+	if err := qPartial.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+snP.From(ctx, Logs).String()).Scan(&countP); err != nil {
 		snP.Release()
 		t.Fatalf("qPartial query: %v", err)
 	}
@@ -371,7 +372,7 @@ func TestQuerierWaitAndRetryOnTakeoverAndPartialFallback(t *testing.T) {
 	snS, err := qStrict.Acquire(ctx, SignalLogs)
 	if err == nil {
 		var countS int
-		err = qStrict.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+snS.From(Logs).String()).Scan(&countS)
+		err = qStrict.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+snS.From(ctx, Logs).String()).Scan(&countS)
 		snS.Release()
 	}
 	if err == nil {

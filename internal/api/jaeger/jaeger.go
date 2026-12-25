@@ -166,7 +166,7 @@ func parseTags(r *http.Request) (map[string]string, error) {
 }
 
 func (a *API) find(w http.ResponseWriter, r *http.Request) {
-	r.ParseForm()
+	_ = r.ParseForm() // as Jaeger: a malformed pair counts as absent
 	if ids := r.Form["traceID"]; len(ids) > 0 {
 		var out []any
 		for _, id := range ids {
@@ -218,7 +218,7 @@ func (a *API) find(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) get(w http.ResponseWriter, r *http.Request) {
-	r.ParseForm()
+	_ = r.ParseForm() // as Jaeger: a malformed pair counts as absent
 	var start, end time.Time
 	if s, ok := micros(r.FormValue("start")); ok {
 		start = s

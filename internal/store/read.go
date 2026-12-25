@@ -29,7 +29,7 @@ func (s *Store) Query(ctx context.Context, query sqlb.SQL) (*Rows, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, query.String())
+	rows, err := tx.QueryContext(ctx, query.String()) //nolint:rowserrcheck // the caller reads the rows and checks Err
 	if err != nil {
 		tx.Rollback()
 		return nil, err

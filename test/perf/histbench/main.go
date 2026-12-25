@@ -90,7 +90,7 @@ func main() {
 					fail(err)
 					return
 				}
-				io.Copy(io.Discard, resp.Body)
+				_, _ = io.Copy(io.Discard, resp.Body)
 				resp.Body.Close()
 				if resp.StatusCode != http.StatusNoContent {
 					fail(fmt.Errorf("remote write: %s", resp.Status))

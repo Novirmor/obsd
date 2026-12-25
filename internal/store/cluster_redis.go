@@ -177,7 +177,7 @@ func (rc *redisCluster) startHeartbeat(ctx context.Context) error {
 	rc.done = make(chan struct{})
 	stop, done := rc.stop, rc.done
 	rc.mu.Unlock()
-	go func() {
+	go func() { //nolint:gosec // G118: heartbeats go on until stop, not until the caller returns
 		defer close(done)
 		t := time.NewTicker(rc.heartbeat)
 		defer t.Stop()

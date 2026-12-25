@@ -71,7 +71,7 @@ func TestDictColumnsRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer sn.Release()
-		rows, err := st.DB.QueryContext(ctx, "SELECT labels::VARCHAR, attrs::VARCHAR, attrs IS NULL, count(*) FROM "+sn.From(Logs).String()+" GROUP BY ALL ORDER BY 1")
+		rows, err := st.DB.QueryContext(ctx, "SELECT labels::VARCHAR, attrs::VARCHAR, attrs IS NULL, count(*) FROM "+sn.From(ctx, Logs).String()+" GROUP BY ALL ORDER BY 1")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -85,6 +85,9 @@ func TestDictColumnsRoundTrip(t *testing.T) {
 				t.Fatal(err)
 			}
 			got = append(got, fmt.Sprintf("%s %s null=%v n=%d", l, a, null, n))
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
 		}
 		want := []string{"{app=a, env=prod} {} null=false n=50", "{app=b} {level=error} null=false n=50"}
 		if fmt.Sprint(got) != fmt.Sprint(want) {
@@ -129,7 +132,7 @@ func TestDictFailedGroupRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sn.Release()
-	rows, err := st.DB.QueryContext(ctx, "SELECT labels::VARCHAR, attrs::VARCHAR FROM "+sn.From(Logs).String()+" ORDER BY ts")
+	rows, err := st.DB.QueryContext(ctx, "SELECT labels::VARCHAR, attrs::VARCHAR FROM "+sn.From(ctx, Logs).String()+" ORDER BY ts")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,6 +144,9 @@ func TestDictFailedGroupRetry(t *testing.T) {
 			t.Fatal(err)
 		}
 		got = append(got, l+" "+a)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
 	}
 	if want := []string{"{app=other} {}", "{app=retry} {k=v}"}; !slices.Equal(got, want) {
 		t.Fatalf("rows = %q, want %q", got, want)
@@ -172,7 +178,7 @@ func TestDictArrowEntriesPendingAtRotation(t *testing.T) {
 		}
 		defer sn.Release()
 		var n, distinct, bad int
-		q := "SELECT count(*), count(DISTINCT attrs::VARCHAR), count(*) FILTER (WHERE attrs IS NULL OR attrs['req'] <> regexp_extract(body, '[0-9]+$')) FROM " + sn.From(Logs).String()
+		q := "SELECT count(*), count(DISTINCT attrs::VARCHAR), count(*) FILTER (WHERE attrs IS NULL OR attrs['req'] <> regexp_extract(body, '[0-9]+$')) FROM " + sn.From(ctx, Logs).String()
 		if err := st.DB.QueryRowContext(ctx, q).Scan(&n, &distinct, &bad); err != nil {
 			t.Fatal(err)
 		}

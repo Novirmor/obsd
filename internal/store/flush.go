@@ -146,7 +146,7 @@ func (s *Store) materializeArrow(sb *signalBuf, g *gen) error {
 			})
 		}
 		if err != nil {
-			s.failAppenders(sb, err)
+			_ = s.failAppenders(sb, err)
 			return fmt.Errorf("arrow materialize %s: %w", what, err)
 		}
 		return nil
@@ -160,7 +160,7 @@ func (s *Store) materializeArrow(sb *signalBuf, g *gen) error {
 			return err
 		}
 		if err := s.insertDictArrowOn(conn, ar, d); err != nil {
-			s.failAppenders(sb, err)
+			_ = s.failAppenders(sb, err)
 			return err
 		}
 	}
@@ -173,7 +173,7 @@ func (s *Store) materializeArrow(sb *signalBuf, g *gen) error {
 			return err
 		}
 		if err := s.insertArrowOn(conn, ar, g, t, buf); err != nil {
-			s.failAppenders(sb, err)
+			_ = s.failAppenders(sb, err)
 			return err
 		}
 	}

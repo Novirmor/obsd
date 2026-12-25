@@ -329,7 +329,7 @@ func (s *Store) insertArrowOn(conn *sql.Conn, ar *duckdb.Arrow, g *gen, t *Table
 	if buf.rows == 0 {
 		return nil
 	}
-	rec := buf.rb.NewRecord()
+	rec := buf.rb.NewRecordBatch()
 	defer rec.Release()
 	reader, err := array.NewRecordReader(buf.schema, []arrow.RecordBatch{rec})
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"math"
 	"sort"
 
+	prommodel "github.com/prometheus/common/model"
 	"github.com/prometheus/prometheus/model/histogram"
 	"github.com/prometheus/prometheus/model/labels"
 	"github.com/prometheus/prometheus/model/value"
@@ -64,7 +65,7 @@ func (q *storeQuerier) LabelValues(ctx context.Context, name string, _ *storage.
 	conds := seriesConditions(q.tenant, matchers, q.mint, q.maxt)
 	rel := q.sn.FromWithFilter(ctx, store.MetricsSeries, math.MinInt64, remoteFilter(q.tenant, matchers))
 	expr := sqlb.Fmt("metric_name")
-	if name != labels.MetricName {
+	if name != prommodel.MetricNameLabel {
 		expr = sqlb.Fmt("prom_get(labels, %s)", sqlb.Str(name))
 	}
 	qy := sqlb.Fmt("SELECT DISTINCT %s AS v FROM %s WHERE %s AND coalesce(%s, '') <> '' ORDER BY v",
@@ -380,7 +381,7 @@ func timeMilliToNs(ms int64) int64 {
 func remoteFilter(tenant string, ms []*labels.Matcher) store.RemoteFilter {
 	f := store.RemoteFilter{Tenant: tenant}
 	for _, m := range ms {
-		if m.Name == labels.MetricName && m.Type == labels.MatchEqual {
+		if m.Name == prommodel.MetricNameLabel && m.Type == labels.MatchEqual {
 			f.Metric = m.Value
 			continue
 		}

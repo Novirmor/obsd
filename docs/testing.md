@@ -24,7 +24,8 @@ pre-commit run --all-files   # every commit hook over the whole tree
   `go mod tidy -diff`, `golangci-lint` (including `gocyclo` / `gocognit` <= 30),
   `ruff` (including `C901` <= 15) + `ty`, relative Markdown links and their heading
   anchors (`tools/checklinks.py`), docs against code (`tools/checkdocs.py`), and the
-  GitHub workflows (`actionlint`).
+  GitHub workflows (`actionlint`, `zizmor`), third-party notices against the
+  linked modules (`tools/checknotices.py`).
 - **`task ci`** fetches `bin/prometheus` when it is missing.
 - **Recorded data is never rewritten by the hooks:** upstream fixtures,
   `test/fixtures`, the SQL golden file and fuzz corpora are excluded.
@@ -35,7 +36,7 @@ pre-commit run --all-files   # every commit hook over the whole tree
 
 ```mermaid
 flowchart LR
-  L1["L1: static<br/>gofumpt, tidy, vet, lint,<br/>ruff/ty, links, checkdocs,<br/>actionlint"] --> L2["L2: in-process<br/>unit + integration + py<br/>+ deadcode + security"]
+  L1["L1: static<br/>gofumpt, tidy, vet, lint,<br/>ruff/ty, links, checkdocs,<br/>actionlint, zizmor"] --> L2["L2: in-process<br/>unit + integration + py<br/>+ deadcode + security"]
   L2 --> L3["L3: binary<br/>build + smoke<br/>(no Docker)"]
   L3 --> L4["L4: Docker<br/>E2E + compliance (661+80)<br/>+ microbench + short PDF"]
   L4 --> L5["L5: dedicated VPS<br/>hostprobe + scoreboard<br/>+ full MD/PDF report"]
@@ -43,8 +44,8 @@ flowchart LR
 
 | Level | Command | Runs on | Scope & report |
 |---|---|---|---|
-| **L1 static** | `task test:l1` | pre-commit hook, pre-push hook, CI | `fmt-check` (`gofumpt`), `tidy-check` (both modules), `vet`, `lint` (`gocyclo`/`gocognit <= 30`), `lint-py` (`ruff` with `C901 <= 15` + `ty`), Markdown links, docs against code, workflows (`actionlint`), no non-test Go file over 600 lines (`tools/checkgodfiles.py`) |
-| **L2 in-process** | `task test:l2` | pre-push hook (after L1), CI | All in-process tests (`test:all`: Go unit and integration + Python), `task deadcode`, `task security` (`gitleaks`, `govulncheck`, `trivy`) |
+| **L1 static** | `task test:l1` | pre-commit hook, pre-push hook, CI | `fmt-check` (`gofumpt`), `tidy-check` (both modules), `vet`, `lint` (`golangci-lint`: correctness, `gosec`, performance, `gocyclo`/`gocognit <= 30`), `lint-py` (`ruff` with `C901 <= 15` + `ty`), Markdown links, docs against code, workflows (`actionlint`, `zizmor`), third-party notices (`tools/checknotices.py`), no non-test Go file over 600 lines (`tools/checkgodfiles.py`) |
+| **L2 in-process** | `task test:l2` | pre-push hook (after L1), CI | All in-process tests (`test:all`: Go unit and integration + Python), `task deadcode`, `task security` (`gitleaks`, `govulncheck`, `trivy`, Semgrep Community rules). The security scanners also run weekly on `main` (`.github/workflows/security.yml`) |
 | **L3 binary** | `task test:l3` | CI, local | Builds `obsd` and runs the smoke test against the binary (`test:smoke`, no Docker) |
 | **L4 Docker** | `task test:l4` | Developer machine (Docker) | Docker E2E (`e2e`, `e2e-split`, `e2e-redis`), conformance (`test:correctness`: upstream fixtures + PromQL compliance, 661/661 + 80/80), fuzzing (`test:fuzz`, 30 s per target), microbenchmarks at 100 iterations (a check that they run, not a measurement) + **short** MD/PDF report (`bench/l4/*/report.{md,pdf}`) |
 | **L5 VPS** | `task test:l5` / `task vps:l5` | Dedicated VPS (`task vps:*`) | Host fingerprint (`hostprobe`), scoreboard of standalone/split/native on one build (3 passes, obsd results cache on) + **full** MD/PDF report (`bench/l5/*/report.{md,pdf}`). It backs claims against the native stack; a change between two builds is measured with `task perf:ab`, outside the levels |

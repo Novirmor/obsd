@@ -10,7 +10,7 @@ import (
 
 // printConfig writes the effective configuration with secrets redacted:
 // the S3 secret key and a password in the catalog DSN.
-func printConfig(w io.Writer, c *config.Config) {
+func printConfig(w io.Writer, c *config.Config) error {
 	redacted := *c
 	if redacted.S3.SecretKey != "" {
 		redacted.S3.SecretKey = config.Redacted
@@ -18,5 +18,5 @@ func printConfig(w io.Writer, c *config.Config) {
 	redacted.Storage.Catalog.DSN = config.RedactDSN(redacted.Storage.Catalog.DSN)
 	enc := yaml.NewEncoder(w)
 	enc.SetIndent(2)
-	enc.Encode(&redacted)
+	return enc.Encode(&redacted)
 }

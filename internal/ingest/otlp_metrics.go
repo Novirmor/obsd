@@ -356,7 +356,7 @@ func ExpToClassic(dp pmetric.ExponentialHistogramDataPoint, maxBuckets int) []Cl
 	}
 	scale := dp.Scale()
 	pos := dp.Positive()
-	offset := pos.Offset()
+	offset := int64(pos.Offset()) // the client picks it: int32 index arithmetic could wrap
 	counts := make([]uint64, pos.BucketCounts().Len())
 	for i := range counts {
 		counts[i] = pos.BucketCounts().At(i)
@@ -368,10 +368,10 @@ func ExpToClassic(dp pmetric.ExponentialHistogramDataPoint, maxBuckets int) []Cl
 	for len(counts) > maxBuckets && scale > -10 {
 		// Downscale by one: bucket index i maps to floor(i/2).
 		newOff := floorDiv2(offset)
-		last := floorDiv2(offset + int32(len(counts)) - 1)
+		last := floorDiv2(offset + int64(len(counts)) - 1)
 		nc := make([]uint64, last-newOff+1)
 		for i, c := range counts {
-			nc[floorDiv2(offset+int32(i))-newOff] += c
+			nc[floorDiv2(offset+int64(i))-newOff] += c
 		}
 		counts, offset, scale = nc, newOff, scale-1
 	}
@@ -388,7 +388,7 @@ func ExpToClassic(dp pmetric.ExponentialHistogramDataPoint, maxBuckets int) []Cl
 	}
 	for i, c := range counts {
 		cum += c
-		upper := math.Pow(base, float64(offset+int32(i)+1))
+		upper := math.Pow(base, float64(offset+int64(i)+1))
 		if upper <= zeroLe {
 			continue
 		}
@@ -398,9 +398,4 @@ func ExpToClassic(dp pmetric.ExponentialHistogramDataPoint, maxBuckets int) []Cl
 	return out
 }
 
-func floorDiv2(i int32) int32 {
-	if i >= 0 {
-		return i / 2
-	}
-	return -((-i + 1) / 2)
-}
+func floorDiv2(i int64) int64 { return i >> 1 }

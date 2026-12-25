@@ -6,6 +6,8 @@ updates:
     directories: ["/", "/test/compliance"]
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7 # a hijacked release is usually found within days
     groups:
       go-modules:
         patterns: ["*"]
@@ -13,3 +15,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

@@ -101,7 +101,7 @@ func storageAttachStmts(ctx context.Context, c *config.Config) ([]sqlb.SQL, stri
 			"CREATE OR REPLACE SECRET obs_s3 (TYPE s3, KEY_ID %s, SECRET %s, ENDPOINT %s, REGION %s, URL_STYLE %s, USE_SSL %s)",
 			sqlb.Str(c.S3.AccessKey), sqlb.Str(c.S3.SecretKey), sqlb.Str(c.S3.Endpoint), sqlb.Str(c.S3.Region), sqlb.Str(c.S3.URLStyle), sqlb.Bool(c.S3.UseSSL)))
 		dataPath = fmt.Sprintf("s3://%s/%s", c.S3.Bucket, strings.Trim(c.S3.Prefix, "/"))
-	} else if err := os.MkdirAll(dataPath, 0o755); err != nil {
+	} else if err := os.MkdirAll(dataPath, 0o750); err != nil {
 		return nil, "", err
 	}
 	dataPath = lakeDataPath(dataPath)
@@ -126,12 +126,12 @@ func lakeDataPath(p string) string {
 func catalogAttachURI(cat config.CatalogConfig) (string, error) {
 	switch cat.Type {
 	case "duckdb":
-		if err := os.MkdirAll(filepath.Dir(cat.DSN), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(cat.DSN), 0o750); err != nil {
 			return "", err
 		}
 		return "ducklake:" + cat.DSN, nil
 	case "sqlite":
-		if err := os.MkdirAll(filepath.Dir(cat.DSN), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(cat.DSN), 0o750); err != nil {
 			return "", err
 		}
 		return "ducklake:sqlite:" + cat.DSN, nil

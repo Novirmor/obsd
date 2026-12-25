@@ -174,8 +174,12 @@ func TestEndToEnd(t *testing.T) {
 	// Another tenant sees nothing.
 	req, _ := http.NewRequest("GET", hs.URL+"/api/v1/query?query=req_total", nil)
 	req.Header.Set("X-Scope-OrgID", "other")
-	resp, _ := http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
 	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
 	if !strings.Contains(string(b), `"result":[]`) {
 		t.Fatalf("tenant isolation: %s", b)
 	}

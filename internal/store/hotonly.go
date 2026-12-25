@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"sync"
 	"time"
@@ -38,6 +39,29 @@ var boundsSQL = sqlb.Fmt(`SELECT (SELECT max(snapshot_id) FROM %s.ducklake_snaps
 	JOIN %s.ducklake_column c ON c.table_id = s.table_id AND c.column_id = s.column_id AND c.end_snapshot IS NULL
 	WHERE c.column_name IN ('ts', 'start_ts')`, sqlb.Ident(metadataDB), sqlb.Ident(metadataDB), sqlb.Ident(metadataDB), sqlb.Ident(metadataDB)).String()
 
+// readBounds reads the rows of boundsSQL: the snapshot version and the newest
+// time per table.
+func readBounds(rows *sql.Rows) (version int64, maxNs map[string]int64, err error) {
+	defer rows.Close()
+	maxNs = map[string]int64{}
+	for rows.Next() {
+		var tbl, c string
+		var mv *string
+		if err := rows.Scan(&version, &tbl, &c, &mv); err != nil {
+			return 0, nil, err
+		}
+		if mv == nil || timeColumnByName[tbl] != c {
+			continue
+		}
+		ns, err := parseStatTime(*mv)
+		if err != nil {
+			return 0, nil, err
+		}
+		maxNs[tbl] = ns
+	}
+	return version, maxNs, rows.Err()
+}
+
 // lakeMax returns the max of t's time column in the lake at version v
 // (present=false: the lake has no rows), or ok=false when it is unknown.
 func (s *Store) lakeMax(ctx context.Context, t *Table, v int64) (maxNs int64, present, ok bool) {
@@ -54,29 +78,8 @@ func (s *Store) lakeMax(ctx context.Context, t *Table, v int64) (maxNs int64, pr
 		if err != nil {
 			return 0, false, false
 		}
-		maxNs := map[string]int64{}
-		var version int64
-		valid := true
-		for rows.Next() {
-			var tbl, c string
-			var mv *string
-			if err := rows.Scan(&version, &tbl, &c, &mv); err != nil {
-				valid = false
-				break
-			}
-			if mv == nil || (timeColumnByName[tbl] != c) {
-				continue
-			}
-			ns, err := parseStatTime(*mv)
-			if err != nil {
-				valid = false
-				break
-			}
-			maxNs[tbl] = ns
-		}
-		valid = valid && rows.Err() == nil
-		rows.Close()
-		if !valid {
+		version, maxNs, err := readBounds(rows)
+		if err != nil {
 			return 0, false, false
 		}
 		if version == 0 { // no stats rows: read the version alone
@@ -128,11 +131,11 @@ func (sn *Snapshot) lakeNeeded(ctx context.Context, t *Table, fromNs int64) bool
 // must still apply its full predicate.
 func (sn *Snapshot) FromSince(ctx context.Context, t *Table, fromNs int64, f RemoteFilter, cols ...string) sqlb.SQL {
 	if sn.lakeNeeded(ctx, t, fromNs) {
-		return sn.From(t, cols...)
+		return sn.From(ctx, t, cols...)
 	}
 	parts := sn.hotParts(ctx, t, fromNs, f, cols)
 	if len(parts) == 0 {
-		return sn.From(t, cols...)
+		return sn.From(ctx, t, cols...)
 	}
 	sn.s.hotOnly.Add(1)
 	return sqlb.Fmt("(%s)", sqlb.Join(parts, " UNION ALL "))
@@ -147,7 +150,7 @@ func (sn *Snapshot) SampleValuesByIDSince(ctx context.Context, lakePredicate sql
 	f.Raw = true // only the value columns are read
 	parts = append(parts, sn.remoteParts(ctx, MetricsSamples, fromNs, sampleValueCols, f)...)
 	if len(parts) == 0 {
-		return sn.SampleValuesByID(lakePredicate)
+		return sn.SampleValuesByID(ctx, lakePredicate)
 	}
 	sn.s.hotOnly.Add(1)
 	return sqlb.Fmt("(%s)", sqlb.Join(parts, " UNION ALL "))

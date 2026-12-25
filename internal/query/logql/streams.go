@@ -74,7 +74,7 @@ func (c *streamCache) add(tenant string, fetched map[uint64]model.Labels) {
 func (e *Engine) streams(ctx context.Context, sn *store.Snapshot, tenant string, start, end time.Time) ([]model.Labels, error) {
 	where := sqlb.Fmt("tenant_id = %s AND ts >= %s AND ts <= %s", q(tenant), tsNs(start.UnixNano()), tsNs(end.UnixNano()))
 	ids, err := e.streamIDs(ctx, sqlb.Fmt("SELECT DISTINCT stream_id FROM %s WHERE %s",
-		sn.From(store.Logs, "tenant_id", "ts", "stream_id"), where))
+		sn.From(ctx, store.Logs, "tenant_id", "ts", "stream_id"), where))
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +90,7 @@ func (e *Engine) streams(ctx context.Context, sn *store.Snapshot, tenant string,
 		}
 		fetched, err := e.fetchStreamLabels(ctx, sqlb.Fmt(
 			"SELECT stream_id, map_keys(l), map_values(l) FROM (SELECT stream_id, any_value(labels) AS l FROM %s WHERE %s GROUP BY stream_id)",
-			sn.From(store.Logs, "tenant_id", "ts", "stream_id", "labels"), where))
+			sn.From(ctx, store.Logs, "tenant_id", "ts", "stream_id", "labels"), where))
 		if err != nil {
 			return nil, err
 		}

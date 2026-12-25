@@ -36,10 +36,10 @@ func TestWriteNativeHistograms(t *testing.T) {
 	}
 	defer sn.Release()
 	var floats, hists int
-	if err := st.DB.QueryRowContext(context.Background(), "SELECT count(*) FROM "+sn.From(store.MetricsSamples).String()+" WHERE series_id = ?", ls.Hash()).Scan(&floats); err != nil {
+	if err := st.DB.QueryRowContext(context.Background(), "SELECT count(*) FROM "+sn.From(t.Context(), store.MetricsSamples).String()+" WHERE series_id = ?", ls.Hash()).Scan(&floats); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DB.QueryRowContext(context.Background(), "SELECT count(*) FROM "+sn.From(store.MetricsHistograms).String()+" WHERE series_id = ?", ls.Hash()).Scan(&hists); err != nil {
+	if err := st.DB.QueryRowContext(context.Background(), "SELECT count(*) FROM "+sn.From(t.Context(), store.MetricsHistograms).String()+" WHERE series_id = ?", ls.Hash()).Scan(&hists); err != nil {
 		t.Fatal(err)
 	}
 	if floats != 1 || hists != 1 {

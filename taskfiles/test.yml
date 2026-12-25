@@ -18,7 +18,9 @@ tasks:
       - uv run --no-project python tools/checkdocs.py
       - uv run --no-project python tools/checkgodfiles.py
       - uv run --no-project python tools/checkchart.py
+      - uv run --no-project python tools/checknotices.py
       - actionlint
+      - zizmor --offline --quiet .github
 
   l2:
     desc: "Level 2 (pre-push after L1, CI): all in-process tests (Go unit/integration + Python), deadcode, security scanners"

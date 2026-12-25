@@ -59,7 +59,7 @@ func connection(raw driver.Conn) (mapping.Connection, error) {
 		return mapping.Connection{}, ErrUnavailable
 	}
 	// duckdb.Conn's first field is the C connection (see pinned).
-	return *(*mapping.Connection)(unsafe.Pointer(c)), nil
+	return *(*mapping.Connection)(unsafe.Pointer(c)), nil // nosemgrep: use-of-unsafe-block -- checked against the driver version
 }
 
 func checkColumns(res *mapping.Result, want []mapping.Type) error {
@@ -79,7 +79,7 @@ func chunkColPtr(chunk mapping.DataChunk, colIdx, n int) (unsafe.Pointer, error)
 	// A NULL mask means all rows are valid. Otherwise it is a
 	// uint64 bitmap; read it here, not with one C call per row.
 	if mask := mapping.VectorGetValidity(vec); mask != nil {
-		words := unsafe.Slice((*uint64)(mask), (n+63)/64)
+		words := unsafe.Slice((*uint64)(mask), (n+63)/64) // nosemgrep: use-of-unsafe-block -- DuckDB's validity mask of n rows
 		for r := range n {
 			if words[r/64]>>(r%64)&1 == 0 {
 				return nil, fmt.Errorf("duckstream: NULL in column %d", colIdx)
@@ -107,7 +107,7 @@ func emitChunkU64I64F64(chunk mapping.DataChunk, fn func(a []uint64, b []int64, 
 	if err != nil {
 		return err
 	}
-	return fn(unsafe.Slice((*uint64)(pa), n), unsafe.Slice((*int64)(pb), n), unsafe.Slice((*float64)(pc), n))
+	return fn(unsafe.Slice((*uint64)(pa), n), unsafe.Slice((*int64)(pb), n), unsafe.Slice((*float64)(pc), n)) // nosemgrep: use-of-unsafe-block -- vectors of n rows
 }
 
 // ScanU64I64F64 runs query on raw (from sql.Conn.Raw) and calls fn for each

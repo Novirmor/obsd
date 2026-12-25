@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -90,7 +91,7 @@ func (s *Store) takeoverNode(ctx context.Context, wc redis.UniversalClient, dead
 		return err
 	}
 	members, err := wc.SMembers(ctx, redisWALSegsKey(deadNode)).Result()
-	if err != nil && err != redis.Nil {
+	if err != nil && !errors.Is(err, redis.Nil) {
 		return fmt.Errorf("list orphan wal segments: %w", err)
 	}
 	bySig, allSegs, uncommIDs := groupOrphanSegments(members, committed)
@@ -231,7 +232,11 @@ func (s *Store) buildRecoveryGen(ctx context.Context, wc redis.UniversalClient, 
 				g.rows += n
 				g.bytes += b.Bytes
 				totalRows += n
-				s.noteTakeoverMetadata(b)
+				if err := s.noteTakeoverMetadata(b); err != nil {
+					s.dropGenTables(ctx, g)
+					_ = conn.Close()
+					return recoveryGen{}, err
+				}
 			}
 		}
 	}
@@ -267,9 +272,11 @@ func closeRecoveryGenAppenders(sb *signalBuf, g *gen) error {
 	return nil
 }
 
-func (s *Store) noteTakeoverMetadata(b *Batch) {
+func (s *Store) noteTakeoverMetadata(b *Batch) error {
 	if len(b.Samples) > 0 || len(b.Rows[MetricsHistograms]) > 0 {
-		s.markLate(b)
+		if err := s.markLate(b); err != nil {
+			return err
+		}
 	}
 	if rows := b.Rows[MetricsSeries]; len(rows) > 0 && s.histSync != nil {
 		// Series rows carry metric_name in column 3 when histograms are present.
@@ -283,6 +290,7 @@ func (s *Store) noteTakeoverMetadata(b *Batch) {
 			}
 		}
 	}
+	return nil
 }
 
 func (s *Store) commitRecoveryGens(ctx context.Context, deadNode string, segIDs []string, recs []recoveryGen) error {

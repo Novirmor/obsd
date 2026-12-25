@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"text/template"
+	"text/template" // nosemgrep: import-text-template -- line_format writes log lines, not HTML
 	"time"
 )
 
@@ -254,7 +254,8 @@ var tmplFuncs = template.FuncMap{
 	"Trim": strings.Trim, "TrimSpace": strings.TrimSpace, "trim": strings.TrimSpace, "TrimLeft": strings.TrimLeft,
 	"TrimRight": strings.TrimRight, "TrimPrefix": strings.TrimPrefix, "TrimSuffix": strings.TrimSuffix,
 	"trimPrefix": func(p, s string) string { return strings.TrimPrefix(s, p) }, "trimSuffix": func(p, s string) string { return strings.TrimSuffix(s, p) },
-	"title": strings.Title, "contains": func(sub, s string) bool { return strings.Contains(s, sub) },
+	"title":     strings.Title, //nolint:staticcheck // SA1019: the function Loki uses
+	"contains":  func(sub, s string) bool { return strings.Contains(s, sub) },
 	"hasPrefix": func(p, s string) bool { return strings.HasPrefix(s, p) }, "hasSuffix": func(p, s string) bool { return strings.HasSuffix(s, p) },
 	"default": func(d string, s string) string {
 		if s == "" {

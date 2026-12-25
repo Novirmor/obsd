@@ -179,7 +179,7 @@ func ingestPaced(d *corpus, t target, signal string, total int, rate float64, ta
 	if signal == "traces" {
 		conn, err = grpc.NewClient(t.g, grpc.WithTransportCredentials(insecure.NewCredentials()))
 		ck(err)
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		cl = ptraceotlp.NewGRPCClient(conn)
 	}
 	var wg sync.WaitGroup

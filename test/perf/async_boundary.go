@@ -28,7 +28,7 @@ func asyncBoundary(t target, readers, logSize int) {
 	ck(err)
 	conn, err := grpc.NewClient(t.g, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	ck(err)
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	cl := ptraceotlp.NewGRPCClient(conn)
 	export := func(msg ptraceotlp.ExportRequest) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

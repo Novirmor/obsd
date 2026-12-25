@@ -218,13 +218,19 @@ func main() {
 
 	fmt.Fprintln(report, "\n_Note: reference systems run as single-node default-config containers; obsd flushes to the RustFS lake mid-run. Directional results for this machine only._")
 
-	os.MkdirAll("bench", 0o755)
 	path := *out
 	if path == "" {
 		path = filepath.Join("bench", "results-"+time.Now().Format("20060102-150405")+".md")
 	}
-	os.WriteFile(path, []byte(report.String()), 0o644)
 	fmt.Print(report.String())
+	err := os.MkdirAll(filepath.Dir(path), 0o755)
+	if err == nil {
+		err = os.WriteFile(path, []byte(report.String()), 0o644)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "report not saved:", err)
+		os.Exit(1)
+	}
 	fmt.Printf("\nreport saved to %s\n", path)
 }
 

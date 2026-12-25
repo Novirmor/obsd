@@ -124,7 +124,7 @@ func TestDynamicQuerierDiscoveryViaValkey(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	err = q.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+sn.From(Logs).String()).Scan(&count)
+	err = q.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+sn.From(ctx, Logs).String()).Scan(&count)
 	sn.Release()
 	if err != nil || count != 3 {
 		t.Fatalf("dynamic discovery count = %d (err=%v), want 3", count, err)
@@ -142,7 +142,7 @@ func TestDynamicQuerierDiscoveryViaValkey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = qFallback.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+sn2.From(Logs).String()).Scan(&count)
+	err = qFallback.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+sn2.From(ctx, Logs).String()).Scan(&count)
 	sn2.Release()
 	if err != nil || count != 3 {
 		t.Fatalf("static fallback count = %d (err=%v), want 3", count, err)

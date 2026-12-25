@@ -5,8 +5,7 @@ below (direct and transitive), and the Docker image additionally ships
 the DuckDB extension binaries (`ducklake`, `httpfs`, `sqlite`, `postgres`,
 `json`) and Debian.
 
-Regenerate with `GOFLAGS=-tags=duckdb_arrow go run
-github.com/google/go-licenses@v1.6.0 report ./cmd/obsd ./cmd/obsgen`.
+Regenerate with `python tools/checknotices.py --write`; L1 checks the versions.
 
 | Module | License | Source |
 |---|---|---|
@@ -97,11 +96,11 @@ github.com/google/go-licenses@v1.6.0 report ./cmd/obsd ./cmd/obsgen`.
 | github.com/hashicorp/go-version | MPL-2.0 | https://github.com/hashicorp/go-version/blob/v1.9.0/LICENSE |
 | github.com/jpillora/backoff | MIT | https://github.com/jpillora/backoff/blob/v1.0.0/LICENSE |
 | github.com/json-iterator/go | MIT | https://github.com/json-iterator/go/blob/v1.1.12/LICENSE |
-| github.com/klauspost/compress | Apache-2.0 | https://github.com/klauspost/compress/blob/v1.20.5/LICENSE |
-| github.com/klauspost/compress/internal/snapref | BSD-3-Clause | https://github.com/klauspost/compress/blob/v1.20.5/internal/snapref/LICENSE |
-| github.com/klauspost/compress/s2 | BSD-3-Clause | https://github.com/klauspost/compress/blob/v1.20.5/s2/LICENSE |
-| github.com/klauspost/compress/snappy | BSD-3-Clause | https://github.com/klauspost/compress/blob/v1.20.5/snappy/LICENSE |
-| github.com/klauspost/compress/zstd/internal/xxhash | MIT | https://github.com/klauspost/compress/blob/v1.20.5/zstd/internal/xxhash/LICENSE.txt |
+| github.com/klauspost/compress | Apache-2.0 | https://github.com/klauspost/compress/blob/v1.21.0/LICENSE |
+| github.com/klauspost/compress/internal/snapref | BSD-3-Clause | https://github.com/klauspost/compress/blob/v1.21.0/internal/snapref/LICENSE |
+| github.com/klauspost/compress/s2 | BSD-3-Clause | https://github.com/klauspost/compress/blob/v1.21.0/s2/LICENSE |
+| github.com/klauspost/compress/snappy | BSD-3-Clause | https://github.com/klauspost/compress/blob/v1.21.0/snappy/LICENSE |
+| github.com/klauspost/compress/zstd/internal/xxhash | MIT | https://github.com/klauspost/compress/blob/v1.21.0/zstd/internal/xxhash/LICENSE.txt |
 | github.com/klauspost/cpuid/v2 | MIT | https://github.com/klauspost/cpuid/blob/v2.4.2/LICENSE |
 | github.com/klauspost/crc32 | BSD-3-Clause | https://github.com/klauspost/crc32/blob/v1.3.0/LICENSE |
 | github.com/knadh/koanf/maps | MIT | https://github.com/knadh/koanf/blob/maps/v0.1.3/maps/LICENSE |
@@ -151,15 +150,15 @@ github.com/google/go-licenses@v1.6.0 report ./cmd/obsd ./cmd/obsgen`.
 | github.com/tinylib/msgp/msgp | MIT | https://github.com/tinylib/msgp/blob/v1.6.4/LICENSE |
 | github.com/x448/float16 | MIT | https://github.com/x448/float16/blob/v0.8.4/LICENSE |
 | github.com/zeebo/xxh3 | BSD-2-Clause | https://github.com/zeebo/xxh3/blob/v1.1.0/LICENSE |
-| go.duckdb.org/libduckdb/linux-amd64 | MIT | https://github.com/duckdb/duckdb/blob/main/LICENSE |
+| go.duckdb.org/libduckdb/linux-amd64 | MIT | Unknown |
 | go.opentelemetry.io/auto/sdk | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-go-instrumentation/blob/sdk/v1.2.1/sdk/LICENSE |
 | go.opentelemetry.io/collector/component | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-collector/blob/component/v1.72.0/component/LICENSE |
 | go.opentelemetry.io/collector/confmap | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-collector/blob/confmap/v1.72.0/confmap/LICENSE |
 | go.opentelemetry.io/collector/consumer | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-collector/blob/consumer/v1.72.0/consumer/LICENSE |
 | go.opentelemetry.io/collector/consumer/xconsumer | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-collector/blob/consumer/xconsumer/v0.166.0/consumer/xconsumer/LICENSE |
-| go.opentelemetry.io/collector/featuregate | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-collector/blob/featuregate/v1.72.0/featuregate/LICENSE |
+| go.opentelemetry.io/collector/featuregate | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-collector/blob/featuregate/v1.73.0/featuregate/LICENSE |
 | go.opentelemetry.io/collector/internal/componentalias | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-collector/blob/internal/componentalias/v0.166.0/internal/componentalias/LICENSE |
-| go.opentelemetry.io/collector/pdata | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-collector/blob/pdata/v1.72.0/pdata/LICENSE |
+| go.opentelemetry.io/collector/pdata | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-collector/blob/pdata/v1.73.0/pdata/LICENSE |
 | go.opentelemetry.io/collector/pdata/pprofile | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-collector/blob/pdata/pprofile/v0.166.0/pdata/pprofile/LICENSE |
 | go.opentelemetry.io/collector/pdata/xpdata/xhash | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-collector/blob/pdata/xpdata/v0.166.0/pdata/xpdata/LICENSE |
 | go.opentelemetry.io/collector/pipeline | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-collector/blob/pipeline/v1.72.0/pipeline/LICENSE |

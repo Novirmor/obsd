@@ -2,11 +2,8 @@ version: '3'
 
 tasks:
   all:
-    desc: Run all security scanners (secrets, govulncheck, trivy fs)
-    cmds:
-      - task: secrets
-      - task: vuln
-      - task: trivy
+    desc: Run all security scanners (secrets, govulncheck, trivy fs, semgrep)
+    deps: [secrets, vuln, trivy, semgrep]
 
   secrets:
     desc: Scan git history and tree for leaked secrets (gitleaks)
@@ -23,6 +20,30 @@ tasks:
     desc: Scan repository filesystem for HIGH/CRITICAL vulnerabilities, misconfigs and secrets (trivy)
     cmds:
       - trivy fs --scanners vuln,misconfig,secret --severity HIGH,CRITICAL --exit-code 1 --skip-dirs bin --skip-dirs bench --skip-dirs data .
+
+  semgrep:
+    desc: Scan Go, Python, the Dockerfile and the workflows with the Semgrep Community rules
+    vars:
+      # The rules may not be redistributed, so they are fetched at this commit
+      # of semgrep/semgrep-rules and kept outside the repository.
+      RULES: bcee624f7732fd29d7fea9a3256a4aa9d3a9bbe3
+    cmds:
+      - |
+        dir="${XDG_CACHE_HOME:-$HOME/.cache}/obsd/semgrep-rules-{{.RULES}}-1"
+        if [ ! -d "$dir" ]; then
+          mkdir -p "$(dirname "$dir")"
+          tmp=$(mktemp -d "$dir.XXXXXX")
+          git -C "$tmp" init -q
+          git -C "$tmp" fetch -q --depth 1 https://github.com/semgrep/semgrep-rules {{.RULES}}
+          git -C "$tmp" checkout -q FETCH_HEAD
+          # Wrong for this repository: math/rand spreads retries and makes test
+          # data, and the permission rule wants 0600 for directories too (gosec
+          # checks both files and directories).
+          rm "$tmp/go/lang/security/audit/crypto/math_random.yaml" "$tmp/go/lang/correctness/permissions/file_permission.yaml"
+          mv "$tmp" "$dir"
+        fi
+        semgrep scan --metrics=off --disable-version-check --quiet --error \
+          --config "$dir/go" --config "$dir/python" --config "$dir/dockerfile" --config "$dir/yaml/github-actions" .
 
   trivy-image:
     desc: Scan the built obsd:dev container image for HIGH/CRITICAL vulnerabilities (run "task dev:image" first)

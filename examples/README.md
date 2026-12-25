@@ -50,6 +50,19 @@ docker compose up -d --no-build --wait
 
 The image includes the DuckDB extensions, so it downloads nothing at start.
 
+### Verify an image
+
+Releases from 0.4.1 on are signed: GitHub records which commit and workflow built
+the image. Check it with the [GitHub CLI](https://cli.github.com/):
+
+```bash
+gh attestation verify oci://ghcr.io/novirmor/obsd:X.Y.Z --repo Novirmor/obsd
+```
+
+The list of packages in an image (SBOM, SPDX) is attached to each architecture;
+add `-amd64` or `-arm64` to the tag and
+`--predicate-type https://spdx.dev/Document/v2.3`.
+
 ## Standalone: one process
 
 ```bash

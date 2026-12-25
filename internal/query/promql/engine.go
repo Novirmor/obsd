@@ -190,7 +190,8 @@ func (e *Engine) exec(ctx context.Context, tenant, q string, start, end, step in
 	}
 
 	c := &compiler{
-		sn: sn, tenant: tenant, lookback: e.opts.Lookback.Milliseconds(), qStart: start, qEnd: end,
+		ctx: ctx,
+		sn:  sn, tenant: tenant, lookback: e.opts.Lookback.Milliseconds(), qStart: start, qEnd: end,
 		qid: e.qSeq.Add(1), steps: map[[3]int64]sqlb.SQL{},
 	}
 	tm := c.timing(start, end, step)
@@ -438,14 +439,16 @@ func (e *Engine) dropGoFast(c *compiler) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	for _, gf := range c.gofast {
-		e.st.DB.ExecContext(ctx, sqlb.Fmt("DROP TABLE IF EXISTS memory.main.%s", sqlb.Ident(gf.table)).String())
+		if _, err := e.st.DB.ExecContext(ctx, sqlb.Fmt("DROP TABLE IF EXISTS memory.main.%s", sqlb.Ident(gf.table)).String()); err != nil {
+			e.opts.Log.Warn("temporary query table left behind", "table", gf.table, "err", err)
+		}
 	}
 }
 
 func (gf *goFast) matchedSeriesOrder(ctx context.Context, conn *sql.Conn, sn *store.Snapshot, tenant string) ([]uint64, error) {
 	serConds := seriesConditions(tenant, gf.matchers, gf.lo, gf.hi)
 	serQ := sqlb.Fmt("SELECT DISTINCT series_id FROM %s WHERE %s ORDER BY series_id",
-		sn.From(store.MetricsSeries), sqlb.Join(serConds, " AND "))
+		sn.From(ctx, store.MetricsSeries), sqlb.Join(serConds, " AND "))
 	srows, err := conn.QueryContext(ctx, serQ.String())
 	if err != nil {
 		return nil, err
@@ -511,7 +514,7 @@ func (e *Engine) evalGoFast(ctx context.Context, conn *sql.Conn, gf *goFast, sn 
 	// stays bounded (one giant GROUP BY over tens of millions of samples can
 	// exhaust the DuckDB memory limit).
 	where := sqlb.Join(sampleConditions(tenant, gf.matchers, gf.lo, gf.hi), " AND ")
-	samples := sn.From(store.MetricsSamples)
+	samples := sn.From(ctx, store.MetricsSamples)
 	// The read connection owns the active result set. Use a separate one for
 	// the appender so we can emit each series immediately and reuse its buffer.
 	writer, err := e.st.DB.Conn(ctx)

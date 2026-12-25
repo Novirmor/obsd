@@ -53,7 +53,7 @@ func appendWALFrame(dst, record []byte) []byte {
 	body := record[1:]
 	dst = slices.Grow(dst, header+1+max(s2.MaxEncodedLen(len(body)), len(body)))
 	dst = append(dst[:at+header], walVersionCompressed)
-	packed := s2.Encode(dst[at+header+1:cap(dst)], body)
+	packed := s2.Encode(dst[at+header+1:cap(dst)], body) //nolint:staticcheck // SA1019: MinLZ blocks would be a new wire and WAL format
 	if len(packed) < len(body) {
 		dst = dst[:at+header+1+len(packed)]
 	} else {

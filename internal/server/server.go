@@ -44,7 +44,7 @@ import (
 // Version is the release this source tree is. Builds override it with
 // -ldflags "-X .../internal/server.Version=..." (task build: git describe);
 // TestVersionMatchesChangelog keeps it equal to the newest CHANGELOG entry.
-var Version = "0.4.0"
+var Version = "0.4.1"
 
 type Server struct {
 	cfg     *config.Config
@@ -145,7 +145,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		MaxConcurrent: cfg.Query.MaxConcurrent, Log: log,
 	})
 	if err := s.enableResultsCache(ctx); err != nil {
-		st.Close(ctx)
+		_ = st.Close(ctx)
 		return nil, err
 	}
 	s.LogQL = logql.NewEngine(st, logql.Options{
@@ -155,19 +155,19 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.Traces = traces.NewEngine(st, cfg.Query.Timeout, cfg.Traces.IDLookupWindow)
 	scrapeCfg := os.Getenv("OBSD_SCRAPE_CONFIG")
 	if cfg.HasRole("scrape") && scrapeCfg == "" {
-		st.Close(ctx)
+		_ = st.Close(ctx)
 		return nil, errors.New("OBSD_SCRAPE_CONFIG (or -scrape-config) is required for the scrape role")
 	}
 	if scrapeCfg != "" && (cfg.HasRole("scrape") || cfg.HasRole("ingest")) {
 		sc, err := scraper.New(scrapeCfg, false, scraper.NewIngestAppendable(s.Ingest, cfg.Auth.DefaultTenant), log)
 		if err != nil {
-			st.Close(ctx)
+			_ = st.Close(ctx)
 			return nil, err
 		}
 		s.Scraper = sc
 	}
 	if err := s.initRuler(cfg, log); err != nil {
-		st.Close(ctx)
+		_ = st.Close(ctx)
 		return nil, err
 	}
 	return s, nil
@@ -327,7 +327,7 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	p.header("obsd_build_info", "Build information.", "gauge")
 	fmt.Fprintf(&p.b, "obsd_build_info{version=%q,preset=%q} 1\n", Version, s.cfg.Preset)
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
-	w.Write([]byte(p.b.String()))
+	w.Write([]byte(p.b.String())) // nosemgrep: no-direct-write-to-responsewriter -- metrics as text/plain
 }
 
 // Run serves until ctx is cancelled, then flushes and shuts down.
@@ -357,9 +357,8 @@ func (s *Server) Run(ctx context.Context) error {
 			serve("otlp-http", s.cfg.Server.OTLPHTTPListen, s.recoverer(s.access.Guard(access.Always(access.Write), s.writes.handler(s.tenantlessOTLP(otlp)))))
 		}
 		if s.cfg.Server.OTLPGRPCListen != "" {
-			gs = grpc.NewServer(append(s.access.GRPCOptions(), grpc.ChainUnaryInterceptor(s.writes.unary), grpc.MaxRecvMsgSize(int(s.cfg.Ingest.MaxRequestBytes)))...)
-			otlp.RegisterGRPC(gs)
-			lis, err := net.Listen("tcp", s.cfg.Server.OTLPGRPCListen)
+			gs = s.otlpGRPC(otlp)
+			lis, err := (&net.ListenConfig{}).Listen(ctx, "tcp", s.cfg.Server.OTLPGRPCListen)
 			if err != nil {
 				return fmt.Errorf("otlp-grpc: %w", err)
 			}
@@ -410,9 +409,7 @@ func (s *Server) Run(ctx context.Context) error {
 		sctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		s.Store.BeginDrain(sctx)
-		for _, srv := range servers {
-			srv.Shutdown(sctx)
-		}
+		s.stopServers(sctx, servers)
 		if gs != nil {
 			gs.GracefulStop()
 		}
