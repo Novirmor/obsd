@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Security
+- **A crafted OTLP request could stop obsd.** An exponential histogram with an
+  extreme bucket offset caused a panic, and over gRPC (`:4317`) that ended the
+  process. All versions up to 0.4.0 are affected; only clients that may write
+  could send it. The arithmetic no longer overflows, and the gRPC receiver now
+  answers any panic with an error, as the HTTP one did.
+
 ## [0.4.0] - 2026-12-24
 
 Span metrics, access control, a Helm chart, dashboards and automatic backups.

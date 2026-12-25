@@ -357,9 +357,8 @@ func (s *Server) Run(ctx context.Context) error {
 			serve("otlp-http", s.cfg.Server.OTLPHTTPListen, s.recoverer(s.access.Guard(access.Always(access.Write), s.writes.handler(s.tenantlessOTLP(otlp)))))
 		}
 		if s.cfg.Server.OTLPGRPCListen != "" {
-			gs = grpc.NewServer(append(s.access.GRPCOptions(), grpc.ChainUnaryInterceptor(s.writes.unary), grpc.MaxRecvMsgSize(int(s.cfg.Ingest.MaxRequestBytes)))...)
-			otlp.RegisterGRPC(gs)
-			lis, err := net.Listen("tcp", s.cfg.Server.OTLPGRPCListen)
+			gs = s.otlpGRPC(otlp)
+			lis, err := (&net.ListenConfig{}).Listen(ctx, "tcp", s.cfg.Server.OTLPGRPCListen)
 			if err != nil {
 				return fmt.Errorf("otlp-grpc: %w", err)
 			}
