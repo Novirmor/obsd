@@ -19,17 +19,19 @@ import (
 	"github.com/prometheus/prometheus/rules"
 
 	"github.com/novirmor/obsd/internal/model"
+	"github.com/novirmor/obsd/internal/query/logql"
 	"github.com/novirmor/obsd/internal/query/promql"
 )
 
 // Source evaluates the queries of the ruler.
 type Source struct {
-	Vector rules.QueryFunc // rule expressions
+	Vector rules.QueryFunc // PromQL rule expressions
+	Logs   rules.QueryFunc // LogQL rule expressions
 	Matrix MatrixFunc      // the alert state after a restart
 }
 
-// LocalSource evaluates queries with obsd's in-process PromQL engine.
-func LocalSource(engine *promql.Engine, tenant string) Source {
+// LocalSource evaluates queries with obsd's in-process engines.
+func LocalSource(engine *promql.Engine, logs *logql.Engine, tenant string) Source {
 	return Source{
 		Vector: func(ctx context.Context, qs string, t time.Time) (promqlref.Vector, error) {
 			res, err := engine.Instant(ctx, tenant, qs, t)
@@ -47,6 +49,20 @@ func LocalSource(engine *promql.Engine, tenant string) Source {
 				}}, nil
 			default:
 				return nil, fmt.Errorf("rule result is not a vector or scalar (got %s)", res.Type)
+			}
+		},
+		Logs: func(ctx context.Context, qs string, t time.Time) (promqlref.Vector, error) {
+			res, err := logs.Query(ctx, tenant, logql.Request{Query: qs, Start: t, End: t, Instant: true})
+			if err != nil {
+				return nil, err
+			}
+			switch res.Type {
+			case promql.TypeVector:
+				return toPromVector(res.Series), nil
+			case promql.TypeScalar:
+				return promqlref.Vector{{T: res.Scalar.T, F: res.Scalar.V, Metric: labels.EmptyLabels()}}, nil
+			default:
+				return nil, fmt.Errorf("log rule result is not a vector or scalar (got %s)", res.Type)
 			}
 		},
 		Matrix: func(ctx context.Context, qs string, t time.Time) (promqlref.Matrix, error) {
@@ -97,15 +113,16 @@ func toPromLabels(b *labels.Builder, ml model.Labels) labels.Labels {
 	return b.Labels()
 }
 
-// RemoteSource queries a remote Prometheus HTTP API (/api/v1/query).
+// RemoteSource queries a remote obsd, or any server with the Prometheus and,
+// for LogQL rules, the Loki query API.
 func RemoteSource(baseURL, tenant, tenantHeader string, client *http.Client) Source {
 	base := strings.TrimRight(baseURL, "/")
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Second}
 	}
-	get := func(ctx context.Context, qs string, t time.Time) (*remoteQueryResp, error) {
-		u := fmt.Sprintf("%s/api/v1/query?query=%s&time=%s",
-			base, url.QueryEscape(qs), strconv.FormatFloat(float64(t.UnixMilli())/1000.0, 'f', 3, 64))
+	get := func(ctx context.Context, path, qs string, t time.Time) (*remoteQueryResp, error) {
+		u := fmt.Sprintf("%s%s?query=%s&time=%s",
+			base, path, url.QueryEscape(qs), strconv.FormatFloat(float64(t.UnixMilli())/1000.0, 'f', 3, 64))
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 		if err != nil {
 			return nil, err
@@ -136,14 +153,21 @@ func RemoteSource(baseURL, tenant, tenantHeader string, client *http.Client) Sou
 	}
 	return Source{
 		Vector: func(ctx context.Context, qs string, t time.Time) (promqlref.Vector, error) {
-			resp, err := get(ctx, qs, t)
+			resp, err := get(ctx, "/api/v1/query", qs, t)
+			if err != nil {
+				return nil, err
+			}
+			return resp.vector()
+		},
+		Logs: func(ctx context.Context, qs string, t time.Time) (promqlref.Vector, error) {
+			resp, err := get(ctx, "/loki/api/v1/query", qs, t)
 			if err != nil {
 				return nil, err
 			}
 			return resp.vector()
 		},
 		Matrix: func(ctx context.Context, qs string, t time.Time) (promqlref.Matrix, error) {
-			resp, err := get(ctx, qs, t)
+			resp, err := get(ctx, "/api/v1/query", qs, t)
 			if err != nil {
 				return nil, err
 			}

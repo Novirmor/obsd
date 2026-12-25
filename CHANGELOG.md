@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Alerts on logs:** `OBSD_RULE_LOG_FILES` names rule files with LogQL metric
+  queries, evaluated locally or over `OBSD_RULE_QUERY_URL`
+  ([guide](docs/configuration.md#alerts-on-logs)).
+- The all-in-one example also alerts on failing flushes and a growing backlog,
+  and has a `Watchdog` alert for an external dead man's switch.
+
 ### Fixed
 - **Alerts keep waiting over a restart.** The ruler started the `for:` time of
   every alert again. It now reads the `ALERTS_FOR_STATE` series back, as

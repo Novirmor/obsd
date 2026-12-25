@@ -34,7 +34,7 @@ func (s *Server) initRuler(cfg *config.Config, log *slog.Logger) error {
 	if extURL == "" {
 		extURL = "http://localhost:9090"
 	}
-	source := ruler.LocalSource(s.PromQL, tenant)
+	source := ruler.LocalSource(s.PromQL, s.LogQL, tenant)
 	if qURL := os.Getenv("OBSD_RULE_QUERY_URL"); qURL != "" {
 		source = ruler.RemoteSource(qURL, tenant, cfg.Auth.TenantHeader, nil)
 	}

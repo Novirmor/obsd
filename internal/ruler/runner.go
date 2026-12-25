@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -29,6 +31,7 @@ import (
 type Runner struct {
 	cfgPath     string
 	externalURL string
+	logFiles    []string // patterns of rule files with LogQL
 	log         *slog.Logger
 
 	discMgr     *discovery.Manager
@@ -103,11 +106,13 @@ func New(o Options) (*Runner, error) {
 		stop: stateCtx, vector: o.Source.Vector, matrix: o.Source.Matrix,
 		retry: restoreRetry, backoff: 2 * time.Second, log: log,
 	}
+	logFiles := logRulePatterns(os.Getenv("OBSD_RULE_LOG_FILES"), cfgPath)
 	rulesMgr := rules.NewManager(&rules.ManagerOptions{
 		NameValidationScheme: prommodel.UTF8Validation,
 		ExternalURL:          extURL,
-		QueryFunc:            o.Source.Vector,
-		NotifyFunc:           rules.SendAlerts(notifierMgr, externalURL),
+		QueryFunc:            o.Source.evaluate,
+		GroupLoader:          &ruleLoader{isLog: func(f string) bool { return matchesAny(logFiles, f) }, log: log},
+		NotifyFunc:           sendAlerts(notifierMgr, externalURL),
 		Context:              ctx,
 		AppendableV2:         o.Appendable,
 		Queryable:            state,
@@ -121,6 +126,7 @@ func New(o Options) (*Runner, error) {
 	return &Runner{
 		cfgPath:     cfgPath,
 		externalURL: externalURL,
+		logFiles:    logFiles,
 		log:         log,
 		discMgr:     discMgr,
 		notifierMgr: notifierMgr,
@@ -161,9 +167,14 @@ func (r *Runner) applyLocked(cfg *promconfig.Config) error {
 	if err := r.discMgr.ApplyConfig(amSD); err != nil {
 		return fmt.Errorf("apply alertmanager discovery config: %w", err)
 	}
-	files, err := expandRuleFiles(cfg.RuleFiles)
+	files, err := expandRuleFiles(slices.Concat(cfg.RuleFiles, r.logFiles))
 	if err != nil {
 		return err
+	}
+	slices.Sort(files)
+	files = slices.Compact(files) // rule_files may match a log rule file too
+	if len(r.logFiles) > 0 && !slices.ContainsFunc(files, r.isLogFile) {
+		r.log.Warn("OBSD_RULE_LOG_FILES matches no file", "patterns", r.logFiles)
 	}
 	interval := time.Duration(cfg.GlobalConfig.EvaluationInterval)
 	if interval <= 0 {
@@ -175,6 +186,8 @@ func (r *Runner) applyLocked(cfg *promconfig.Config) error {
 	r.cfg = cfg
 	return nil
 }
+
+func (r *Runner) isLogFile(f string) bool { return matchesAny(r.logFiles, f) }
 
 // Start applies initial rule and Alertmanager configs and starts evaluation loops.
 func (r *Runner) Start() error {

@@ -51,7 +51,7 @@ func formatRule(rule rules.Rule, filterType string) (map[string]any, bool) {
 		return map[string]any{
 			"type":           "alerting",
 			"name":           v.Name(),
-			"query":          v.Query().String(),
+			"query":          queryText(v.Query().String()),
 			"duration":       v.HoldDuration().Seconds(),
 			"keepFiringFor":  v.KeepFiringFor().Seconds(),
 			"labels":         v.Labels().Map(),
@@ -70,7 +70,7 @@ func formatRule(rule rules.Rule, filterType string) (map[string]any, bool) {
 		return map[string]any{
 			"type":           "recording",
 			"name":           v.Name(),
-			"query":          v.Query().String(),
+			"query":          queryText(v.Query().String()),
 			"labels":         v.Labels().Map(),
 			"health":         string(v.Health()),
 			"lastError":      lastErr,
