@@ -62,21 +62,18 @@ the first three: [v0.4.0-plan.md](v0.4.0-plan.md).
   `query` scaling, local WAL crash recovery, write backpressure, and L1–L5
   verification.
 
-## Later: performance & scale
-
-A first round is done ([results](perf-0.4.0.md#round-results)); the rest, and
-the VPS measurements it needs, are open.
-
-- **Smooth mixed-dashboard tail latency under maximum-rate ingest** in both
-  standalone and split modes. In standalone, queries compete with ingest for
-  CPU ([measurements](perf-0.3.0.md#3-where-mixed-dashboard-latency-comes-from));
-  [`OBSD_QUERY_PRIORITY`](perf-0.4.0.md#step-6-query-priority) lowers the p95
-  there from 129 to 98 ms on a workstation. To confirm on a VPS.
-- **Close the remaining large-corpus metrics/traces ingest gap** to native
-  Prometheus and Jaeger (obsd already leads on large-corpus queries and
-  standalone log ingest).
-
 ## Not planned right now
 
+- **More performance work.** The first round is done
+  ([results](perf-0.4.0.md#round-results)), and the maintainer decided on
+  2026-12-25 to skip its VPS measurements, so its numbers come from a
+  workstation only. Still true:
+  - Dashboards slow down under maximum-rate ingest, in standalone and split
+    mode. In standalone, queries compete with ingest for CPU
+    ([measurements](perf-0.3.0.md#3-where-mixed-dashboard-latency-comes-from));
+    [`OBSD_QUERY_PRIORITY`](perf-0.4.0.md#step-6-query-priority) lowers the p95
+    from 129 to 98 ms.
+  - Native Prometheus and Jaeger ingest large metric and trace corpora faster
+    (obsd leads on large-corpus queries and standalone log ingest).
 - Managed multi-tenant SaaS control plane or built-in user management (use a
   reverse proxy).

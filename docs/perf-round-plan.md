@@ -3,8 +3,9 @@
 **Status:** steps 1 to 6 are done (2026-12-24) and kept, step 6 as an option
 that is off by default. With it on, the target for the p95 at full load is met;
 the others are not. Results are in
-[perf-0.4.0.md](perf-0.4.0.md#round-results). Open: the split-mode profile, and
-step 7, which needs the maintainer's OK.
+[perf-0.4.0.md](perf-0.4.0.md#round-results). The round is closed: the
+maintainer decided to skip step 7 (2026-12-25), and the split-mode profile was
+not done.
 
 ## Goal
 
@@ -32,7 +33,7 @@ The targets are estimates, not promises.
 | 4 | **Less fixed work per query:** shorter SQL, fewer plan nodes, a cheaper `Acquire`. | about 28% of a dashboard's CPU | low to medium |
 | 5 | **Trace search:** read less in the second span scan. | trace queries take more CPU than PromQL and LogQL together | medium |
 | 6 | **Reserve CPU for queries,** only if the p95 under full load misses its target. | | lowers the maximum ingest rate |
-| 7 | **Confirm on a VPS.** | | costs money; needs the maintainer's OK |
+| 7 | **Confirm on a VPS.** | | skipped by the maintainer (2026-12-25) |
 
 Split mode gets its own profile after step 3.
 
