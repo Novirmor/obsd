@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -90,7 +91,7 @@ func (s *Store) takeoverNode(ctx context.Context, wc redis.UniversalClient, dead
 		return err
 	}
 	members, err := wc.SMembers(ctx, redisWALSegsKey(deadNode)).Result()
-	if err != nil && err != redis.Nil {
+	if err != nil && !errors.Is(err, redis.Nil) {
 		return fmt.Errorf("list orphan wal segments: %w", err)
 	}
 	bySig, allSegs, uncommIDs := groupOrphanSegments(members, committed)

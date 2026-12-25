@@ -145,7 +145,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		MaxConcurrent: cfg.Query.MaxConcurrent, Log: log,
 	})
 	if err := s.enableResultsCache(ctx); err != nil {
-		st.Close(ctx)
+		_ = st.Close(ctx)
 		return nil, err
 	}
 	s.LogQL = logql.NewEngine(st, logql.Options{
@@ -155,19 +155,19 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.Traces = traces.NewEngine(st, cfg.Query.Timeout, cfg.Traces.IDLookupWindow)
 	scrapeCfg := os.Getenv("OBSD_SCRAPE_CONFIG")
 	if cfg.HasRole("scrape") && scrapeCfg == "" {
-		st.Close(ctx)
+		_ = st.Close(ctx)
 		return nil, errors.New("OBSD_SCRAPE_CONFIG (or -scrape-config) is required for the scrape role")
 	}
 	if scrapeCfg != "" && (cfg.HasRole("scrape") || cfg.HasRole("ingest")) {
 		sc, err := scraper.New(scrapeCfg, false, scraper.NewIngestAppendable(s.Ingest, cfg.Auth.DefaultTenant), log)
 		if err != nil {
-			st.Close(ctx)
+			_ = st.Close(ctx)
 			return nil, err
 		}
 		s.Scraper = sc
 	}
 	if err := s.initRuler(cfg, log); err != nil {
-		st.Close(ctx)
+		_ = st.Close(ctx)
 		return nil, err
 	}
 	return s, nil
@@ -327,7 +327,7 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	p.header("obsd_build_info", "Build information.", "gauge")
 	fmt.Fprintf(&p.b, "obsd_build_info{version=%q,preset=%q} 1\n", Version, s.cfg.Preset)
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
-	w.Write([]byte(p.b.String()))
+	w.Write([]byte(p.b.String())) // nosemgrep: no-direct-write-to-responsewriter -- metrics as text/plain
 }
 
 // Run serves until ctx is cancelled, then flushes and shuts down.
@@ -409,9 +409,7 @@ func (s *Server) Run(ctx context.Context) error {
 		sctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		s.Store.BeginDrain(sctx)
-		for _, srv := range servers {
-			srv.Shutdown(sctx)
-		}
+		s.stopServers(sctx, servers)
 		if gs != nil {
 			gs.GracefulStop()
 		}

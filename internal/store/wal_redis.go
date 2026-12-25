@@ -40,7 +40,7 @@ func redisWALMember(signal, seg string) string {
 }
 
 func encodeRedisWALFrame(payload []byte) []byte {
-	comp := s2.Encode(nil, payload)
+	comp := s2.Encode(nil, payload) //nolint:staticcheck // SA1019: MinLZ blocks would be a new wire and WAL format
 	out := make([]byte, redisWALHeader+len(comp))
 	out[0] = redisWALCodecS2
 	binary.LittleEndian.PutUint32(out[1:5], uint32(len(comp)))
@@ -144,8 +144,11 @@ func (w *redisWALWriter) write(payloads [][]byte) error {
 	}
 	if waitCmd != nil {
 		acked, err := waitCmd.Int64()
-		if err != nil || acked < int64(w.waitReplicas) {
-			return fmt.Errorf("redis wal wait: %d/%d replicas acknowledged (err=%v)", acked, w.waitReplicas, err)
+		if err != nil {
+			return fmt.Errorf("redis wal wait: %w", err)
+		}
+		if acked < int64(w.waitReplicas) {
+			return fmt.Errorf("redis wal wait: %d/%d replicas acknowledged", acked, w.waitReplicas)
 		}
 	}
 	return nil

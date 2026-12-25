@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/prometheus/prometheus/model/labels"
+	prommodel "github.com/prometheus/common/model"
 	"github.com/prometheus/prometheus/promql/parser"
 
 	"github.com/novirmor/obsd/internal/query/sqlfn"
@@ -24,7 +24,7 @@ func (c *compiler) aggregate(e *parser.AggregateExpr, tm timing) (*rel, error) {
 	var grp sqlb.SQL
 	switch {
 	case e.Without:
-		grp = sqlfn.DropLabels(xLabels, strList(append(append([]string{}, e.Grouping...), labels.MetricName)))
+		grp = sqlfn.DropLabels(xLabels, strList(append(append([]string{}, e.Grouping...), prommodel.MetricNameLabel)))
 	case len(e.Grouping) > 0:
 		grp = sqlfn.KeepLabels(xLabels, strList(e.Grouping))
 	default:
@@ -231,7 +231,7 @@ func sigExpr(alias string, m *parser.VectorMatching) sqlb.SQL {
 	if m != nil {
 		ign = append(ign, m.MatchingLabels...)
 	}
-	return sqlb.Fmt("hash(%s)", sqlfn.DropLabels(lbl, strList(append(ign, labels.MetricName))))
+	return sqlb.Fmt("hash(%s)", sqlfn.DropLabels(lbl, strList(append(ign, prommodel.MetricNameLabel))))
 }
 
 func (c *compiler) vectorVector(e *parser.BinaryExpr, l, r *rel) (*rel, error) {

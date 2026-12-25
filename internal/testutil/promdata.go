@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"strconv"
 	"time"
 
 	"github.com/novirmor/obsd/internal/ingest"
@@ -91,7 +92,7 @@ func GenPromData() []GenSeries {
 					for b, s := range bounds {
 						ub := math.Inf(1)
 						if s != "+Inf" {
-							fmt.Sscanf(s, "%g", &ub)
+							ub, _ = strconv.ParseFloat(s, 64) // bounds are constants above
 						}
 						if obs <= ub {
 							counts[b]++

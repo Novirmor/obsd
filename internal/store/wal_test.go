@@ -283,7 +283,8 @@ func TestWALTornTail(t *testing.T) {
 
 func TestFlushRequestsSharedChannel(t *testing.T) {
 	s := openTestStore(t)
-	if s.FlushRequests() != s.FlushRequests() {
+	first := s.FlushRequests()
+	if s.FlushRequests() != first {
 		t.Fatal("FlushRequests returned a new channel on the second call")
 	}
 }

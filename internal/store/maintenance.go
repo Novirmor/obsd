@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
 
@@ -78,18 +79,22 @@ func (s *Store) Compact(ctx context.Context, now time.Time) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", q, err)
 		}
-		n := 0
-		for rows.Next() {
-			n++
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
+		n, err := countRows(rows)
+		if err != nil {
 			return fmt.Errorf("%s: %w", q, err)
 		}
 		s.log.Debug("maintenance step", "step", q, "rows", n)
 	}
 	s.log.Info("lake maintenance done", "took", time.Since(start).Round(time.Millisecond))
 	return nil
+}
+
+func countRows(rows *sql.Rows) (n int, err error) {
+	defer rows.Close()
+	for rows.Next() {
+		n++
+	}
+	return n, rows.Err()
 }
 
 // Stats reports per-table file counts and sizes in the current snapshot.

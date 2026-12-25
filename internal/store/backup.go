@@ -69,7 +69,7 @@ func (s *Store) Backup(ctx context.Context, dir string, now time.Time) (info Bac
 
 	final := filepath.Join(dir, backupPrefix+now.UTC().Format(backupTimeForm))
 	tmp := final + backupPartial
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return info, err
 	}
 	if err := os.Mkdir(tmp, 0o700); err != nil {
@@ -77,7 +77,7 @@ func (s *Store) Backup(ctx context.Context, dir string, now time.Time) (info Bac
 	}
 	defer func() {
 		if err != nil {
-			os.RemoveAll(tmp)
+			_ = os.RemoveAll(tmp)
 		}
 	}()
 	catalog := filepath.Join(tmp, backupCatalogName(s.cfg.Storage.Catalog.Type))
@@ -146,13 +146,13 @@ func Restore(ctx context.Context, cfg *config.Config, backup string) (info Backu
 	if err != nil {
 		return info, err
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	for _, q := range stmts {
 		if _, err := db.ExecContext(ctx, q.String()); err != nil {
 			return info, fmt.Errorf("%s: %w", q, err)
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(dsn), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dsn), 0o750); err != nil {
 		return info, err
 	}
 	tmp := dsn + ".restore"
@@ -161,7 +161,7 @@ func Restore(ctx context.Context, cfg *config.Config, backup string) (info Backu
 	}
 	defer func() {
 		if err != nil {
-			os.Remove(tmp)
+			_ = os.Remove(tmp)
 		}
 	}()
 	files, err := restoreCatalog(ctx, db, typ, tmp, lakeDataPath(cfg.Storage.LocalDataPath))
@@ -264,7 +264,7 @@ func lakeFiles(ctx context.Context, db *sql.DB) ([]lakeFile, error) {
 func copyLakeFiles(ctx context.Context, files []lakeFile, from, to string, link bool) (BackupInfo, error) {
 	var info BackupInfo
 	dirs := map[string]bool{}
-	if err := os.MkdirAll(to, 0o755); err != nil {
+	if err := os.MkdirAll(to, 0o750); err != nil {
 		return info, err
 	}
 	for _, f := range files {
@@ -279,7 +279,7 @@ func copyLakeFiles(ctx context.Context, files []lakeFile, from, to string, link 
 		if st.Size() != f.size {
 			return info, fmt.Errorf("%s has %d bytes, the catalog says %d", src, st.Size(), f.size)
 		}
-		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
 			return info, err
 		}
 		for d := filepath.Dir(dst); !dirs[d] && strings.HasPrefix(d, filepath.Clean(to)); d = filepath.Dir(d) {

@@ -162,17 +162,17 @@ func (a *API) queryRange(w http.ResponseWriter, r *http.Request) {
 	}
 	start, err := apiutil.ParsePromTime(r.FormValue("start"), time.Time{})
 	if err != nil || start.IsZero() {
-		badData(w, fmt.Errorf("invalid parameter \"start\": %v", err))
+		badData(w, fmt.Errorf("invalid parameter \"start\": %w", err))
 		return
 	}
 	end, err := apiutil.ParsePromTime(r.FormValue("end"), time.Time{})
 	if err != nil || end.IsZero() {
-		badData(w, fmt.Errorf("invalid parameter \"end\": %v", err))
+		badData(w, fmt.Errorf("invalid parameter \"end\": %w", err))
 		return
 	}
 	step, err := apiutil.ParseDuration(r.FormValue("step"))
 	if err != nil {
-		badData(w, fmt.Errorf("invalid parameter \"step\": %v", err))
+		badData(w, fmt.Errorf("invalid parameter \"step\": %w", err))
 		return
 	}
 	res, err := a.Engine.Range(r.Context(), tenant.From(r.Context()), r.FormValue("query"), start, end, step)

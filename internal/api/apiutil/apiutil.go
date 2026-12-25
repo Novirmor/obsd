@@ -86,7 +86,7 @@ func WriteJSON(w http.ResponseWriter, code int, v any) {
 	w.WriteHeader(code)
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
-	enc.Encode(v)
+	_ = enc.Encode(v) // the status is sent; a failed write means the client is gone
 }
 
 // Form parses query string and form bodies (GET and POST).

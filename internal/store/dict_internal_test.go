@@ -86,6 +86,9 @@ func TestDictColumnsRoundTrip(t *testing.T) {
 			}
 			got = append(got, fmt.Sprintf("%s %s null=%v n=%d", l, a, null, n))
 		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
 		want := []string{"{app=a, env=prod} {} null=false n=50", "{app=b} {level=error} null=false n=50"}
 		if fmt.Sprint(got) != fmt.Sprint(want) {
 			t.Fatalf("%s:\n got %v\nwant %v", stage, got, want)
@@ -141,6 +144,9 @@ func TestDictFailedGroupRetry(t *testing.T) {
 			t.Fatal(err)
 		}
 		got = append(got, l+" "+a)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
 	}
 	if want := []string{"{app=other} {}", "{app=retry} {k=v}"}; !slices.Equal(got, want) {
 		t.Fatalf("rows = %q, want %q", got, want)

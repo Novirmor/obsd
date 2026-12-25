@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	prommodel "github.com/prometheus/common/model"
 	"github.com/prometheus/prometheus/model/labels"
 	"github.com/prometheus/prometheus/promql/parser"
 
@@ -37,7 +38,7 @@ func seriesConditions(tenant string, ms []*labels.Matcher, lo, hi int64) []sqlb.
 	)
 	for _, m := range ms {
 		col := sqlb.Fmt("prom_get(labels, %s)", strLit(m.Name))
-		if m.Name == labels.MetricName {
+		if m.Name == prommodel.MetricNameLabel {
 			col = sqlb.Fmt("metric_name")
 		}
 		conds = append(conds, matcherSQL(m, col))
@@ -58,7 +59,7 @@ func sampleConditions(tenant string, ms []*labels.Matcher, lo, hi int64) []sqlb.
 		sqlb.Fmt("ts > %s AND ts <= %s", tsLit(lo), tsLit(hi)),
 	}
 	for _, m := range ms {
-		if m.Name == labels.MetricName {
+		if m.Name == prommodel.MetricNameLabel {
 			conds = append(conds, matcherSQL(m, sqlb.Fmt("metric_name")))
 		}
 	}
@@ -68,7 +69,7 @@ func sampleConditions(tenant string, ms []*labels.Matcher, lo, hi int64) []sqlb.
 // metricOf returns the metric name an equality matcher fixes, or "".
 func metricOf(ms []*labels.Matcher) string {
 	for _, m := range ms {
-		if m.Name == labels.MetricName && m.Type == labels.MatchEqual {
+		if m.Name == prommodel.MetricNameLabel && m.Type == labels.MatchEqual {
 			return m.Value
 		}
 	}

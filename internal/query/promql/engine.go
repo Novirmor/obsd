@@ -439,7 +439,9 @@ func (e *Engine) dropGoFast(c *compiler) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	for _, gf := range c.gofast {
-		e.st.DB.ExecContext(ctx, sqlb.Fmt("DROP TABLE IF EXISTS memory.main.%s", sqlb.Ident(gf.table)).String())
+		if _, err := e.st.DB.ExecContext(ctx, sqlb.Fmt("DROP TABLE IF EXISTS memory.main.%s", sqlb.Ident(gf.table)).String()); err != nil {
+			e.opts.Log.Warn("temporary query table left behind", "table", gf.table, "err", err)
+		}
 	}
 }
 

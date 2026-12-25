@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	prommodel "github.com/prometheus/common/model"
 	"github.com/prometheus/prometheus/model/labels"
 	"github.com/prometheus/prometheus/promql/parser"
 
@@ -247,12 +248,12 @@ func (c *compiler) absent(r *rel, vs *parser.VectorSelector, tm timing) *rel {
 	if vs != nil {
 		seen := map[string]int{}
 		for _, m := range vs.LabelMatchers {
-			if m.Name != labels.MetricName {
+			if m.Name != prommodel.MetricNameLabel {
 				seen[m.Name]++
 			}
 		}
 		for _, m := range vs.LabelMatchers {
-			if m.Type == labels.MatchEqual && m.Name != labels.MetricName && seen[m.Name] == 1 && m.Value != "" {
+			if m.Type == labels.MatchEqual && m.Name != prommodel.MetricNameLabel && seen[m.Name] == 1 && m.Value != "" {
 				ls[m.Name] = m.Value
 			}
 		}

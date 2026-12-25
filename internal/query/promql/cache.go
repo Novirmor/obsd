@@ -226,8 +226,8 @@ func (e *Engine) stale(ctx context.Context, tenant string, expr parser.Expr, fro
 			return true
 		})
 		if err != nil || !indexed {
-			failed = true
-			return nil
+			failed = true // reported as stale below
+			return nil    //nolint:nilerr // see failed
 		}
 		for _, r := range refs {
 			ids = append(ids, r.ID)

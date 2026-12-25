@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"net/http"
 	"runtime/debug"
 	"slices"
 
@@ -23,6 +24,15 @@ func (s *Server) otlpGRPC(otlp *ingest.OTLP) *grpc.Server {
 	gs := grpc.NewServer(opts...)
 	otlp.RegisterGRPC(gs)
 	return gs
+}
+
+// stopServers lets running HTTP requests finish until ctx ends.
+func (s *Server) stopServers(ctx context.Context, servers []*http.Server) {
+	for _, srv := range servers {
+		if err := srv.Shutdown(ctx); err != nil {
+			s.log.Warn("requests cut off at shutdown", "addr", srv.Addr, "err", err)
+		}
+	}
 }
 
 // grpcRecoverer answers a panicking request with an error, as recoverer does

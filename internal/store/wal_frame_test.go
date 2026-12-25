@@ -59,7 +59,7 @@ func TestWALFrameRoundTrip(t *testing.T) {
 func TestWALRefusesBadCompressedRecord(t *testing.T) {
 	defer func(v int) { walMaxRecord = v }(walMaxRecord)
 	walMaxRecord = 1000
-	huge := s2.Encode(nil, bytes.Repeat([]byte{0}, 1001))
+	huge := s2.Encode(nil, bytes.Repeat([]byte{0}, 1001)) //nolint:staticcheck // SA1019: the WAL format
 	for name, block := range map[string][]byte{"empty": nil, "cut": huge[:3], "too large": huge} {
 		if _, err := decodeBatches(append([]byte{walVersionCompressed}, block...), nil); err == nil {
 			t.Errorf("%s: decoded", name)

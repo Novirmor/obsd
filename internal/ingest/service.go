@@ -105,7 +105,7 @@ func checkSnappyLen(raw []byte, maxBytes int64) error {
 // by store.ErrBacklog: long enough for a flush interval to pass.
 const BacklogRetryAfter = "5"
 
-func limited(err error) error { return fmt.Errorf("%w: %v", ErrLimited, err) }
+func limited(err error) error { return fmt.Errorf("%w: %w", ErrLimited, err) }
 
 // WriteSeries handles already-decoded Prometheus series.
 func (s *Service) WriteSeries(tenant string, series []Series, meta []Metadata, size int) (Result, error) {

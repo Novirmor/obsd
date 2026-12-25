@@ -20,6 +20,21 @@ All notable changes to this project will be documented in this file.
   went on fetching unflushed rows after the client had gone.
 - **Malformed Loki requests get 400,** as from Loki, instead of an answer to the
   parameters that could be read.
+- **Errors that were dropped are reported:** requests cut off at shutdown,
+  temporary query tables left behind, and a failed `-print-config`.
+
+### Changed
+- **New data, WAL and backup directories are private:** obsd creates them with
+  mode `0750` and WAL files with `0600`, instead of readable for every user on
+  the machine. Existing ones keep their mode. A job that copies backups needs
+  the same user or group.
+- **Release images are signed** from this version on, with their build
+  provenance and a list of their contents (SBOM). See
+  [how to verify one](examples/README.md#verify-an-image).
+- **More checks before a merge:** correctness and security linters
+  (`golangci-lint` with `gosec`), Semgrep, `zizmor` for the workflows, and the
+  versions in `THIRD_PARTY_NOTICES.md`. The security scanners also run weekly.
+  Actions and base images are pinned by hash.
 
 ## [0.4.0] - 2026-12-24
 

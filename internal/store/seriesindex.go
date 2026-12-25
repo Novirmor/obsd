@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"math"
 	"sync"
@@ -443,26 +444,28 @@ func (sn *Snapshot) matchRemoteSeries(ctx context.Context, tenant, metric string
 		if err != nil {
 			return err
 		}
-		for rows.Next() {
-			var r seriesRow
-			var day time.Time
-			var keys, vals []any
-			if err := rows.Scan(&r.tenant, &day, &r.id, &r.metric, &keys, &vals); err != nil {
-				rows.Close()
-				return err
-			}
-			r.labels = make(model.Labels, len(keys))
-			for i := range keys {
-				r.labels[i] = model.Label{Name: keys[i].(string), Value: vals[i].(string)}
-			}
-			d := epochDay(day)
-			match(r.id, r.labels, d, d)
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
+		if err := matchSeriesRows(rows, match); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func matchSeriesRows(rows *sql.Rows, match func(uint64, model.Labels, int64, int64)) error {
+	defer rows.Close()
+	for rows.Next() {
+		var r seriesRow
+		var day time.Time
+		var keys, vals []any
+		if err := rows.Scan(&r.tenant, &day, &r.id, &r.metric, &keys, &vals); err != nil {
+			return err
+		}
+		r.labels = make(model.Labels, len(keys))
+		for i := range keys {
+			r.labels[i] = model.Label{Name: keys[i].(string), Value: vals[i].(string)}
+		}
+		d := epochDay(day)
+		match(r.id, r.labels, d, d)
+	}
+	return rows.Err()
 }

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -143,7 +144,7 @@ func (h *redisHistSync) publish(ctx context.Context) error {
 
 func (h *redisHistSync) sync(ctx context.Context, ix *seriesIndex) error {
 	seqStr, err := h.c.Get(ctx, redisHistSeqKey).Result()
-	if err == redis.Nil {
+	if errors.Is(err, redis.Nil) {
 		return nil
 	}
 	if err != nil {

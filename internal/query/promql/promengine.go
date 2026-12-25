@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	prommodel "github.com/prometheus/common/model"
 	"github.com/prometheus/prometheus/model/labels"
 	promqlref "github.com/prometheus/prometheus/promql"
 	"github.com/prometheus/prometheus/promql/parser"
@@ -57,7 +58,7 @@ func touchesHistogram(expr parser.Expr, names []string) bool {
 		}
 		var nameMatchers []*labels.Matcher
 		for _, m := range matchers {
-			if m.Name == labels.MetricName {
+			if m.Name == prommodel.MetricNameLabel {
 				nameMatchers = append(nameMatchers, m)
 			}
 		}

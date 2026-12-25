@@ -43,7 +43,9 @@ func TestPrintConfigRedactsSecrets(t *testing.T) {
 	c.S3.SecretKey = "s3cret"
 	c.Storage.Catalog.DSN = "host=pg user=u password=s3cret"
 	var b strings.Builder
-	printConfig(&b, &c)
+	if err := printConfig(&b, &c); err != nil {
+		t.Fatal(err)
+	}
 	if strings.Contains(b.String(), "s3cret") {
 		t.Fatalf("printConfig leaks a secret:\n%s", b.String())
 	}

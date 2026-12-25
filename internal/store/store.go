@@ -262,19 +262,19 @@ func Open(ctx context.Context, cfg *config.Config, log *slog.Logger, opts ...Opt
 		opt(s)
 	}
 	if err := s.setup(ctx); err != nil {
-		s.DB.Close()
+		_ = s.DB.Close()
 		return nil, err
 	}
 	if err := s.initQuerySeriesIndex(ctx); err != nil {
-		s.DB.Close()
+		_ = s.DB.Close()
 		return nil, err
 	}
 	if err := sqlfn.Register(ctx, s.DB); err != nil {
-		s.DB.Close()
+		_ = s.DB.Close()
 		return nil, fmt.Errorf("register sql functions: %w", err)
 	}
 	if err := s.initWALOptions(); err != nil {
-		s.DB.Close()
+		_ = s.DB.Close()
 		return nil, err
 	}
 	if err := s.openSignalBuffers(ctx); err != nil {
@@ -287,7 +287,7 @@ func Open(ctx context.Context, cfg *config.Config, log *slog.Logger, opts ...Opt
 	}
 	s.startSignalLoops()
 	s.gcReq, s.gcStop, s.gcDone = make(chan struct{}, 1), make(chan struct{}), make(chan struct{})
-	go s.gcLoop()
+	go s.gcLoop() //nolint:gosec // G118: runs until Close, not until Open returns
 	return s, nil
 }
 
@@ -475,11 +475,11 @@ func (s *Store) Close(ctx context.Context) error {
 		}
 		sb.cur.releaseDictArrow()
 		for _, app := range sb.cur.apps {
-			app.Close()
+			_ = app.Close() // the WAL keeps rows the final flush did not take
 		}
 		for _, ds := range sb.cur.dicts {
 			for _, d := range ds {
-				d.app.Close()
+				_ = d.app.Close()
 			}
 		}
 		if sb.wal != nil {

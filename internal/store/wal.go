@@ -126,7 +126,7 @@ func walDefaultDir(cfg *config.Config) string {
 // walNode returns this WAL directory's node id, creating it once. Several
 // processes may share a catalog; each one's segments are named by its node.
 func walNode(dir string) (string, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", err
 	}
 	p := filepath.Join(dir, "node")
@@ -140,7 +140,7 @@ func walNode(dir string) (string, error) {
 	}
 	id := strings.ToLower(rand.Text()[:16])
 	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, []byte(id+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(tmp, []byte(id+"\n"), 0o600); err != nil {
 		return "", err
 	}
 	if err := syncFile(tmp); err != nil {
@@ -157,7 +157,7 @@ func syncFile(p string) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }() // read-only handle; Sync reports
 	return f.Sync()
 }
 
@@ -166,7 +166,7 @@ func syncDir(dir string) error {
 	if err != nil {
 		return err
 	}
-	defer d.Close()
+	defer func() { _ = d.Close() }()
 	return d.Sync()
 }
 
@@ -345,7 +345,7 @@ func (sb *signalBuf) walBarrier() {
 
 func newWALWriter(root, signal string, sync walSync) (*walWriter, error) {
 	dir := filepath.Join(root, signal)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return nil, err
 	}
 	return &walWriter{dir: dir, sync: sync}, nil
@@ -382,7 +382,7 @@ func (w *walWriter) start() (string, error) {
 	id := max(time.Now().UnixNano(), w.last+1)
 	for {
 		seg := fmt.Sprintf("%016x", id)
-		f, err := os.OpenFile(w.path(seg), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		f, err := os.OpenFile(w.path(seg), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if errors.Is(err, os.ErrExist) {
 			id++
 			continue
@@ -391,7 +391,7 @@ func (w *walWriter) start() (string, error) {
 			return "", fmt.Errorf("wal segment: %w", err)
 		}
 		if err := syncDir(w.dir); err != nil {
-			f.Close()
+			_ = f.Close()
 			return "", fmt.Errorf("wal segment: %w", err)
 		}
 		w.f, w.seg, w.off, w.last = f, seg, 0, id
@@ -470,7 +470,7 @@ func EncodeBatchWire(b *Batch) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s2.Encode(nil, raw), nil
+	return s2.Encode(nil, raw), nil //nolint:staticcheck // SA1019: MinLZ blocks would be a new wire and WAL format
 }
 
 // DecodeBatchWire decodes an S2-compressed wire frame produced by EncodeBatchWire.

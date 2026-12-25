@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"time"
 
@@ -57,7 +58,7 @@ func (s *Store) EnableRedisLateMarks(late time.Duration, c redis.UniversalClient
 
 func (m *redisMarks) seq(ctx context.Context) (int64, error) {
 	v, err := m.c.Get(ctx, redisSeqKey).Int64()
-	if err == redis.Nil {
+	if errors.Is(err, redis.Nil) {
 		return 0, nil
 	}
 	return v, err
@@ -65,7 +66,7 @@ func (m *redisMarks) seq(ctx context.Context) (int64, error) {
 
 func (m *redisMarks) since(ctx context.Context, ids []uint64, seq int64) (bool, error) {
 	all, err := m.c.Get(ctx, redisAllKey).Int64()
-	if err != nil && err != redis.Nil {
+	if err != nil && !errors.Is(err, redis.Nil) {
 		return true, err
 	}
 	if all > seq {
@@ -85,7 +86,7 @@ func (m *redisMarks) since(ctx context.Context, ids []uint64, seq int64) (bool, 
 		for _, v := range vals {
 			if s, ok := v.(string); ok {
 				if n, err := strconv.ParseInt(s, 10, 64); err != nil || n > seq {
-					return true, nil
+					return true, nil //nolint:nilerr // an unreadable mark counts as late
 				}
 			}
 		}

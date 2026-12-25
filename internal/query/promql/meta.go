@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	prommodel "github.com/prometheus/common/model"
 	"github.com/prometheus/prometheus/model/labels"
 
 	"github.com/novirmor/obsd/internal/model"
@@ -30,7 +31,7 @@ func seriesWhere(tenant string, sets [][]*labels.Matcher, start, end time.Time) 
 		var ands []sqlb.SQL
 		for _, m := range set {
 			col := sqlb.Fmt("prom_get(labels, %s)", strLit(m.Name))
-			if m.Name == labels.MetricName {
+			if m.Name == prommodel.MetricNameLabel {
 				col = sqlb.Fmt("metric_name")
 			}
 			ands = append(ands, matcherSQL(m, col))
@@ -129,7 +130,7 @@ func (e *Engine) LabelValues(ctx context.Context, tenant, name string, sets [][]
 	var out []string
 	err := e.withSnapshot(ctx, func(sn *store.Snapshot) error {
 		col := sqlb.Fmt("labels[%s]", strLit(name))
-		if name == labels.MetricName {
+		if name == prommodel.MetricNameLabel {
 			col = sqlb.Fmt("metric_name")
 		}
 		q := withLimit(sqlb.Fmt("SELECT DISTINCT %s AS v FROM %s WHERE %s AND %s IS NOT NULL ORDER BY v",

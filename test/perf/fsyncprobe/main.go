@@ -35,8 +35,8 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	defer os.Remove(path)
-	defer f.Close()
+	defer func() { _ = os.Remove(path) }()
+	defer func() { _ = f.Close() }()
 
 	blob := bytes.Repeat([]byte{'x'}, *block)
 	ds := make([]time.Duration, 0, *n)

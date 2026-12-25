@@ -20,7 +20,7 @@ func main() {
 	shape, catalog := os.Args[1], os.Args[2]
 	db, err := sql.Open("duckdb", "")
 	check(err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	db.SetMaxOpenConns(1)
 	_, err = db.Exec(`LOAD ducklake; SET threads=2; ATTACH 'ducklake:` + strings.ReplaceAll(catalog, "'", "''") + `' AS lake (READ_ONLY)`)
 	check(err)

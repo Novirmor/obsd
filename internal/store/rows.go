@@ -193,7 +193,7 @@ func (t LogStreamRowTemplate) Append(page []any, ts, observedTs time.Time, sevTe
 	if !observedTs.IsZero() && !observedTs.Equal(t.observedTime) {
 		obsAny = observedTs.UTC()
 	}
-	var sevNumAny any = zeroInt32Any
+	sevNumAny := zeroInt32Any
 	if sevNum != 0 {
 		sevNumAny = sevNum
 	}

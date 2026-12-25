@@ -129,7 +129,7 @@ func EncodePeerMetrics(p PeerMetricsPayload) ([]byte, error) {
 	if err := gob.NewEncoder(&buf).Encode(p); err != nil {
 		return nil, err
 	}
-	return s2.Encode(nil, buf.Bytes()), nil
+	return s2.Encode(nil, buf.Bytes()), nil //nolint:staticcheck // SA1019: MinLZ blocks would be a new wire and WAL format
 }
 
 // DecodePeerMetrics decodes an S2-compressed gob PeerMetricsPayload.

@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"path/filepath"
@@ -241,7 +242,7 @@ func TestOrphanWALTakeoverExactOnce(t *testing.T) {
 	if rem, _ := rc.SMembers(ctx, redisWALSegsKey("ing-dead")).Result(); len(rem) != 0 {
 		t.Fatalf("dead node segs still present: %v", rem)
 	}
-	if _, err := rc.HGet(ctx, redisIngestersKey, "ing-dead").Result(); err != redis.Nil {
+	if _, err := rc.HGet(ctx, redisIngestersKey, "ing-dead").Result(); !errors.Is(err, redis.Nil) {
 		t.Fatalf("dead node still in obsd:ingesters: err=%v", err)
 	}
 }
