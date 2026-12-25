@@ -221,8 +221,6 @@ The measurements behind this table, durability notes and sizing are in
   - Duplicate-labelset errors are detected only in the final result.
   - With NaN ties, `topk`/`bottomk` can pick different series than
     Prometheus' heap.
-- **Deep log pagination is slow at scale.** Log pages use `LIMIT/OFFSET` on a
-  pinned snapshot.
 - **Known performance notes (`v0.1.0` VPS & `v0.2.0` workstation):**
   - Mixed dashboards during max-rate ingest have higher p95 latency than the
     native stack (`244 ms` standalone and `367 ms` split vs `101 ms` native in

@@ -62,6 +62,16 @@ the first three: [v0.4.0-plan.md](v0.4.0-plan.md).
   `query` scaling, local WAL crash recovery, write backpressure, and L1–L5
   verification.
 
+## Next (`v0.5.0`): safer to rely on
+
+Draft; details and acceptance criteria: [v0.5.0-plan.md](v0.5.0-plan.md).
+
+- **Code and supply-chain checks:** Semgrep, correctness linters and a workflow
+  audit in the gate, a weekly vulnerability scan, signed images with an SBOM.
+- **Alerts:** state that survives a restart, and alerts on logs.
+- **Logs in Grafana:** live tail, detected labels and fields.
+- **Operation:** protection against a full disk, Valkey with a password and TLS.
+
 ## Not planned right now
 
 - **More performance work.** The first round is done
