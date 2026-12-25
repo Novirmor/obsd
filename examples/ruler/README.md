@@ -2,7 +2,8 @@
 
 Runs a standalone `obsd -roles rule` container alongside a standalone `obsd`
 backend and Alertmanager. The ruler queries `obsd:9090`, evaluates recording and
-alerting rules from [rules.yml](rules.yml) and [span-rules.yml](span-rules.yml)
+alerting rules from [rules.yml](rules.yml), [log-rules.yml](log-rules.yml)
+([alerts on log lines](../../docs/configuration.md#alerts-on-logs)) and [span-rules.yml](span-rules.yml)
 (error share and p95 per service, from [span metrics](../../docs/configuration.md#span-metrics)), ships recording rule series via
 **Prometheus Remote Write 2.0**, and dispatches alerts to Alertmanager.
 

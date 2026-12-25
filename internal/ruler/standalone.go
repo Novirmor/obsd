@@ -17,6 +17,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	promconfig "github.com/prometheus/prometheus/config"
 	"github.com/prometheus/prometheus/model/histogram"
 	"github.com/prometheus/prometheus/model/labels"
 	"github.com/prometheus/prometheus/storage"
@@ -91,7 +92,7 @@ func NewStandalone(cfg *config.Config, log *slog.Logger) (*Standalone, error) {
 		return nil, err
 	}
 	reg := prometheus.NewRegistry()
-	queryFn := RemoteQueryFunc(queryURL, tenant, cfg.Auth.TenantHeader,
+	source := RemoteSource(queryURL, tenant, cfg.Auth.TenantHeader,
 		acc.Client(http.DefaultTransport.(*http.Transport).Clone(), access.Read, 30*time.Second))
 
 	walDir := resolveRuleWALDir(cfg)
@@ -111,7 +112,11 @@ func NewStandalone(cfg *config.Config, log *slog.Logger) (*Standalone, error) {
 	}
 	db.SetWriteNotified(rs)
 
-	runner, err := NewWithRegistry(cfgPath, queryFn, db, extURL, reg, log)
+	runner, err := New(Options{
+		ConfigPath: cfgPath, Source: source, Appendable: db,
+		Persistent:  func(c *promconfig.Config) bool { return len(c.RemoteWriteConfigs) > 0 },
+		ExternalURL: extURL, Registerer: reg, Log: log,
+	})
 	if err != nil {
 		_ = db.Close()
 		_ = rs.Close()

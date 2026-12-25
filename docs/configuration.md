@@ -113,6 +113,39 @@ Labels: `service_name`, `span_name`, `span_kind` (`SPAN_KIND_SERVER`, …),
 - **Do not also send** the connector's own metrics for the same services:
   they have the same names.
 
+## Alerts
+
+The `rule` role evaluates Prometheus rule files and sends alerts to
+Alertmanager. The [all-in-one rules](../examples/all-in-one/rules.yml) watch
+obsd itself and include an always-firing `Watchdog` alert: route it to a service
+outside this machine that raises an alarm when it stops arriving.
+
+### Alerts over a restart
+
+The ruler stores since when each alert is active (`ALERTS_FOR_STATE`) and reads
+it back at the start, so a `for:` wait goes on; the time the ruler was down does
+not count. This needs a place to write to: the `ingest` role in the same
+process, or `remote_write` for a separate ruler. As in Prometheus, an alert with
+a `for:` below 10 minutes starts its wait again
+([`OBSD_RULE_FOR_GRACE`](environment.md)). An alert that is resolved is
+recognized as ended only if its group runs at least every 5 minutes.
+
+### Alerts on logs
+
+Files named in `OBSD_RULE_LOG_FILES` have the format of Prometheus rule files,
+with LogQL metric queries as expressions
+([example](../examples/ruler/log-rules.yml)). Recording rules work too and store
+metrics. A separate ruler sends these queries to the Loki API below
+`OBSD_RULE_QUERY_URL`.
+
+```yaml
+groups:
+  - name: logs
+    rules:
+      - alert: ShopErrors
+        expr: sum(count_over_time({service_name="shop"} |= "error" [5m])) > 10
+```
+
 ## Operations endpoints
 
 ### Admin listener

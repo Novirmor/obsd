@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -18,28 +19,71 @@ import (
 	"github.com/prometheus/prometheus/rules"
 
 	"github.com/novirmor/obsd/internal/model"
+	"github.com/novirmor/obsd/internal/query/logql"
 	"github.com/novirmor/obsd/internal/query/promql"
 )
 
-// LocalQueryFunc adapts obsd's in-process PromQL Engine to rules.QueryFunc.
-func LocalQueryFunc(engine *promql.Engine, tenant string) rules.QueryFunc {
-	return func(ctx context.Context, qs string, t time.Time) (promqlref.Vector, error) {
-		res, err := engine.Instant(ctx, tenant, qs, t)
-		if err != nil {
-			return nil, err
-		}
-		switch res.Type {
-		case promql.TypeVector:
-			return toPromVector(res.Series), nil
-		case promql.TypeScalar:
-			return promqlref.Vector{{
-				T:      res.Scalar.T,
-				F:      res.Scalar.V,
-				Metric: labels.EmptyLabels(),
-			}}, nil
-		default:
-			return nil, fmt.Errorf("rule result is not a vector or scalar (got %s)", res.Type)
-		}
+// Source evaluates the queries of the ruler.
+type Source struct {
+	Vector rules.QueryFunc // PromQL rule expressions
+	Logs   rules.QueryFunc // LogQL rule expressions
+	Matrix MatrixFunc      // the alert state after a restart
+}
+
+// LocalSource evaluates queries with obsd's in-process engines.
+func LocalSource(engine *promql.Engine, logs *logql.Engine, tenant string) Source {
+	return Source{
+		Vector: func(ctx context.Context, qs string, t time.Time) (promqlref.Vector, error) {
+			res, err := engine.Instant(ctx, tenant, qs, t)
+			if err != nil {
+				return nil, err
+			}
+			switch res.Type {
+			case promql.TypeVector:
+				return toPromVector(res.Series), nil
+			case promql.TypeScalar:
+				return promqlref.Vector{{
+					T:      res.Scalar.T,
+					F:      res.Scalar.V,
+					Metric: labels.EmptyLabels(),
+				}}, nil
+			default:
+				return nil, fmt.Errorf("rule result is not a vector or scalar (got %s)", res.Type)
+			}
+		},
+		Logs: func(ctx context.Context, qs string, t time.Time) (promqlref.Vector, error) {
+			res, err := logs.Query(ctx, tenant, logql.Request{Query: qs, Start: t, End: t, Instant: true})
+			if err != nil {
+				return nil, err
+			}
+			switch res.Type {
+			case promql.TypeVector:
+				return toPromVector(res.Series), nil
+			case promql.TypeScalar:
+				return promqlref.Vector{{T: res.Scalar.T, F: res.Scalar.V, Metric: labels.EmptyLabels()}}, nil
+			default:
+				return nil, fmt.Errorf("log rule result is not a vector or scalar (got %s)", res.Type)
+			}
+		},
+		Matrix: func(ctx context.Context, qs string, t time.Time) (promqlref.Matrix, error) {
+			res, err := engine.Instant(ctx, tenant, qs, t)
+			if err != nil {
+				return nil, err
+			}
+			if res.Type != promql.TypeMatrix {
+				return nil, fmt.Errorf("query result is not a matrix (got %s)", res.Type)
+			}
+			out := make(promqlref.Matrix, 0, len(res.Series))
+			var b labels.Builder
+			for _, s := range res.Series {
+				fs := make([]promqlref.FPoint, len(s.Points))
+				for i, p := range s.Points {
+					fs[i] = promqlref.FPoint{T: p.T, F: p.V}
+				}
+				out = append(out, promqlref.Series{Metric: toPromLabels(&b, s.Labels), Floats: fs})
+			}
+			return out, nil
+		},
 	}
 }
 
@@ -69,15 +113,16 @@ func toPromLabels(b *labels.Builder, ml model.Labels) labels.Labels {
 	return b.Labels()
 }
 
-// RemoteQueryFunc queries a remote Prometheus HTTP API (/api/v1/query).
-func RemoteQueryFunc(baseURL, tenant, tenantHeader string, client *http.Client) rules.QueryFunc {
+// RemoteSource queries a remote obsd, or any server with the Prometheus and,
+// for LogQL rules, the Loki query API.
+func RemoteSource(baseURL, tenant, tenantHeader string, client *http.Client) Source {
 	base := strings.TrimRight(baseURL, "/")
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Second}
 	}
-	return func(ctx context.Context, qs string, t time.Time) (promqlref.Vector, error) {
-		u := fmt.Sprintf("%s/api/v1/query?query=%s&time=%s",
-			base, url.QueryEscape(qs), strconv.FormatFloat(float64(t.UnixMilli())/1000.0, 'f', 3, 64))
+	get := func(ctx context.Context, path, qs string, t time.Time) (*remoteQueryResp, error) {
+		u := fmt.Sprintf("%s%s?query=%s&time=%s",
+			base, path, url.QueryEscape(qs), strconv.FormatFloat(float64(t.UnixMilli())/1000.0, 'f', 3, 64))
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 		if err != nil {
 			return nil, err
@@ -97,7 +142,37 @@ func RemoteQueryFunc(baseURL, tenant, tenantHeader string, client *http.Client) 
 		if resp.StatusCode != http.StatusOK {
 			return nil, fmt.Errorf("remote query HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 		}
-		return decodeRemoteQueryResponse(body)
+		var parsed remoteQueryResp
+		if err := json.Unmarshal(body, &parsed); err != nil {
+			return nil, fmt.Errorf("decode remote query response: %w", err)
+		}
+		if parsed.Status != "success" {
+			return nil, fmt.Errorf("remote query error: %s", parsed.Error)
+		}
+		return &parsed, nil
+	}
+	return Source{
+		Vector: func(ctx context.Context, qs string, t time.Time) (promqlref.Vector, error) {
+			resp, err := get(ctx, "/api/v1/query", qs, t)
+			if err != nil {
+				return nil, err
+			}
+			return resp.vector()
+		},
+		Logs: func(ctx context.Context, qs string, t time.Time) (promqlref.Vector, error) {
+			resp, err := get(ctx, "/loki/api/v1/query", qs, t)
+			if err != nil {
+				return nil, err
+			}
+			return resp.vector()
+		},
+		Matrix: func(ctx context.Context, qs string, t time.Time) (promqlref.Matrix, error) {
+			resp, err := get(ctx, "/api/v1/query", qs, t)
+			if err != nil {
+				return nil, err
+			}
+			return resp.matrix()
+		},
 	}
 }
 
@@ -115,14 +190,35 @@ type remoteVectorSample struct {
 	Value  [2]any            `json:"value"`
 }
 
-func decodeRemoteQueryResponse(body []byte) (promqlref.Vector, error) {
-	var parsed remoteQueryResp
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return nil, fmt.Errorf("decode remote query response: %w", err)
+type remoteMatrixSeries struct {
+	Metric map[string]string `json:"metric"`
+	Values [][2]any          `json:"values"`
+}
+
+func (parsed *remoteQueryResp) matrix() (promqlref.Matrix, error) {
+	if parsed.Data.ResultType != "matrix" {
+		return nil, fmt.Errorf("remote query result is not a matrix (got %s)", parsed.Data.ResultType)
 	}
-	if parsed.Status != "success" {
-		return nil, fmt.Errorf("remote query error: %s", parsed.Error)
+	var items []remoteMatrixSeries
+	if err := json.Unmarshal(parsed.Data.Result, &items); err != nil {
+		return nil, err
 	}
+	out := make(promqlref.Matrix, 0, len(items))
+	for _, it := range items {
+		fs := make([]promqlref.FPoint, len(it.Values))
+		for i, p := range it.Values {
+			ts, val, err := parseJSONPair(p)
+			if err != nil {
+				return nil, err
+			}
+			fs[i] = promqlref.FPoint{T: ts, F: val}
+		}
+		out = append(out, promqlref.Series{Metric: labels.FromMap(it.Metric), Floats: fs})
+	}
+	return out, nil
+}
+
+func (parsed *remoteQueryResp) vector() (promqlref.Vector, error) {
 	switch parsed.Data.ResultType {
 	case "vector":
 		var items []remoteVectorSample
@@ -171,5 +267,5 @@ func parseJSONPair(pair [2]any) (int64, float64, error) {
 	if err != nil {
 		return 0, 0, err
 	}
-	return int64(tsFloat * 1000), val, nil
+	return int64(math.Round(tsFloat * 1000)), val, nil
 }

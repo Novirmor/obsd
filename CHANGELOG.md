@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Alerts on logs:** `OBSD_RULE_LOG_FILES` names rule files with LogQL metric
+  queries, evaluated locally or over `OBSD_RULE_QUERY_URL`
+  ([guide](docs/configuration.md#alerts-on-logs)).
+- The all-in-one example also alerts on failing flushes and a growing backlog,
+  and has a `Watchdog` alert for an external dead man's switch.
+
+### Fixed
+- **Alerts keep waiting over a restart.** The ruler started the `for:` time of
+  every alert again. It now reads the `ALERTS_FOR_STATE` series back, as
+  Prometheus does, with the local engine and with `OBSD_RULE_QUERY_URL`. This
+  needs a place to write the series: the `ingest` role, or `remote_write` for a
+  separate ruler; without one obsd warns at the start. Tuning:
+  `OBSD_RULE_FOR_GRACE`, `OBSD_RULE_OUTAGE_TOLERANCE`.
+
 ## [0.4.1] - 2026-12-25
 
 A security release: update if clients you do not fully trust can send OTLP data.
