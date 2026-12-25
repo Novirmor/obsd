@@ -87,7 +87,7 @@ func TestSnapshotsDuringFlushCommits(t *testing.T) {
 					return
 				}
 				var n int64
-				err = s.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+sn.From(store.MetricsSamples).String()).Scan(&n)
+				err = s.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+sn.From(ctx, store.MetricsSamples).String()).Scan(&n)
 				sn.Release()
 				hi := started.Load()
 				if err != nil {

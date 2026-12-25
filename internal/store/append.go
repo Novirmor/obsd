@@ -127,7 +127,7 @@ func (sb *signalBuf) nextWriteRequest(s *Store, carry *writeRequest, timer *time
 		return first, nil, ok
 	case <-timer.C:
 		sb.mu.Lock()
-		s.flushAppenders(sb)
+		_ = s.flushAppenders(sb) // logged and kept for later requests by failAppenders
 		sb.mu.Unlock()
 		return writeRequest{}, nil, true
 	}
@@ -330,7 +330,7 @@ func (s *Store) finishAppendGroup(sb *signalBuf, bytes int64) error {
 
 // failGroup marks the signal unusable and fails the whole group.
 func (s *Store) failGroup(sb *signalBuf, errs []error, err error) []error {
-	sb.failed = fmt.Errorf("hot buffer %s unusable: %w", sb.name, err)
+	sb.failRows(err)
 	s.log.Error("hot buffer failed", "signal", sb.name, "err", err)
 	for j := range errs {
 		errs[j] = sb.failed
@@ -509,10 +509,17 @@ func (s *Store) flushAppenders(sb *signalBuf) error {
 // partly lost, so the signal stops accepting writes instead of carrying on
 // with a hole; the error is logged and returned to every later request.
 func (s *Store) failAppenders(sb *signalBuf, err error) error {
-	sb.failed = fmt.Errorf("hot buffer %s unusable: %w", sb.name, err)
+	sb.failRows(err)
 	sb.dirty.Store(false)
 	s.log.Error("hot buffer failed", "signal", sb.name, "err", err)
 	return sb.failed
+}
+
+// failRows marks the signal unusable for writes and reads. Caller holds sb.mu.
+func (sb *signalBuf) failRows(err error) {
+	failed := fmt.Errorf("hot buffer %s unusable: %w", sb.name, err)
+	sb.failed = failed
+	sb.lostRows.Store(&failed)
 }
 
 // resetUnflushed records that the buffered rows are visible.
@@ -525,17 +532,28 @@ func (sb *signalBuf) resetUnflushed() {
 // when none is named), so a snapshot sees every acknowledged write. A
 // query names only the signal it reads: a metrics query does not pay for
 // flushing logs and traces inside its critical path.
-func (s *Store) makeVisible(signals ...string) {
+//
+// It fails when a signal has lost acknowledged rows: a query would otherwise
+// return an incomplete result without saying so. A restart recovers the rows
+// from the WAL (see Failed).
+func (s *Store) makeVisible(signals ...string) error {
 	for _, sb := range s.signals {
 		if len(signals) > 0 && !slices.Contains(signals, sb.name) {
 			continue
 		}
 		if sb.dirty.Load() {
 			sb.mu.Lock()
-			s.flushAppenders(sb)
+			err := s.flushAppenders(sb)
 			sb.mu.Unlock()
+			if err != nil {
+				return err
+			}
+		}
+		if err := sb.lostRows.Load(); err != nil {
+			return *err
 		}
 	}
+	return nil
 }
 
 // WriteGroups reports, per signal, write groups, the requests they carried

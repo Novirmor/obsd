@@ -128,11 +128,11 @@ func (sn *Snapshot) lakeNeeded(ctx context.Context, t *Table, fromNs int64) bool
 // must still apply its full predicate.
 func (sn *Snapshot) FromSince(ctx context.Context, t *Table, fromNs int64, f RemoteFilter, cols ...string) sqlb.SQL {
 	if sn.lakeNeeded(ctx, t, fromNs) {
-		return sn.From(t, cols...)
+		return sn.From(ctx, t, cols...)
 	}
 	parts := sn.hotParts(ctx, t, fromNs, f, cols)
 	if len(parts) == 0 {
-		return sn.From(t, cols...)
+		return sn.From(ctx, t, cols...)
 	}
 	sn.s.hotOnly.Add(1)
 	return sqlb.Fmt("(%s)", sqlb.Join(parts, " UNION ALL "))
@@ -147,7 +147,7 @@ func (sn *Snapshot) SampleValuesByIDSince(ctx context.Context, lakePredicate sql
 	f.Raw = true // only the value columns are read
 	parts = append(parts, sn.remoteParts(ctx, MetricsSamples, fromNs, sampleValueCols, f)...)
 	if len(parts) == 0 {
-		return sn.SampleValuesByID(lakePredicate)
+		return sn.SampleValuesByID(ctx, lakePredicate)
 	}
 	sn.s.hotOnly.Add(1)
 	return sqlb.Fmt("(%s)", sqlb.Join(parts, " UNION ALL "))

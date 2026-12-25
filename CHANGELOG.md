@@ -12,6 +12,12 @@ All notable changes to this project will be documented in this file.
   answers any panic with an error, as the HTTP one did.
 
 ### Fixed
+- **No silently incomplete results after a hot buffer failure:** when buffered
+  rows could not be made visible, obsd refused writes and reported unhealthy,
+  but queries went on without the lost rows. They now fail with the cause until
+  a restart recovers the rows from the WAL.
+- **Canceled queries stop reading from ingesters.** In split mode a querier
+  went on fetching unflushed rows after the client had gone.
 - **Malformed Loki requests get 400,** as from Loki, instead of an answer to the
   parameters that could be read.
 

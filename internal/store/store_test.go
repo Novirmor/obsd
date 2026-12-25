@@ -22,7 +22,7 @@ func count(t *testing.T, s *store.Store, tbl *store.Table) int {
 	}
 	defer sn.Release()
 	var n int
-	if err := s.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+sn.From(tbl).String()+" WHERE tenant_id = 't1'").Scan(&n); err != nil {
+	if err := s.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+sn.From(ctx, tbl).String()+" WHERE tenant_id = 't1'").Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -71,7 +71,7 @@ func TestConcurrentAcknowledgedBatches(t *testing.T) {
 		t.Fatal(err)
 	}
 	var n, unique, nonStale int
-	err = s.DB.QueryRowContext(ctx, "SELECT count(*), count(DISTINCT ts), count(value) FROM "+sn.From(store.MetricsSamples).String()).Scan(&n, &unique, &nonStale)
+	err = s.DB.QueryRowContext(ctx, "SELECT count(*), count(DISTINCT ts), count(value) FROM "+sn.From(ctx, store.MetricsSamples).String()).Scan(&n, &unique, &nonStale)
 	sn.Release()
 	if err != nil || n != writers*requests || unique != n || nonStale != n-writers {
 		t.Fatalf("rows %d, unique %d, valid %d: %v", n, unique, nonStale, err)
@@ -109,7 +109,7 @@ func TestHotAndFlush(t *testing.T) {
 		t.Fatal(err)
 	}
 	var n int
-	s.DB.QueryRow("SELECT count(*) FROM " + old.From(store.MetricsSamples).String()).Scan(&n)
+	s.DB.QueryRow("SELECT count(*) FROM " + old.From(t.Context(), store.MetricsSamples).String()).Scan(&n)
 	if n != 10 {
 		t.Fatalf("old snapshot count = %d", n)
 	}
@@ -152,7 +152,7 @@ func TestHotAndFlush(t *testing.T) {
 	_ = m
 	var lbl string
 	sn, _ := s.Acquire(ctx)
-	s.DB.QueryRow("SELECT labels['job'] FROM " + sn.From(store.MetricsSeries).String() + " LIMIT 1").Scan(&lbl)
+	s.DB.QueryRow("SELECT labels['job'] FROM " + sn.From(ctx, store.MetricsSeries).String() + " LIMIT 1").Scan(&lbl)
 	sn.Release()
 	if lbl != "a" {
 		t.Fatalf("label = %q", lbl)

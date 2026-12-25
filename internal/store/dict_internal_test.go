@@ -71,7 +71,7 @@ func TestDictColumnsRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer sn.Release()
-		rows, err := st.DB.QueryContext(ctx, "SELECT labels::VARCHAR, attrs::VARCHAR, attrs IS NULL, count(*) FROM "+sn.From(Logs).String()+" GROUP BY ALL ORDER BY 1")
+		rows, err := st.DB.QueryContext(ctx, "SELECT labels::VARCHAR, attrs::VARCHAR, attrs IS NULL, count(*) FROM "+sn.From(ctx, Logs).String()+" GROUP BY ALL ORDER BY 1")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -129,7 +129,7 @@ func TestDictFailedGroupRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sn.Release()
-	rows, err := st.DB.QueryContext(ctx, "SELECT labels::VARCHAR, attrs::VARCHAR FROM "+sn.From(Logs).String()+" ORDER BY ts")
+	rows, err := st.DB.QueryContext(ctx, "SELECT labels::VARCHAR, attrs::VARCHAR FROM "+sn.From(ctx, Logs).String()+" ORDER BY ts")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestDictArrowEntriesPendingAtRotation(t *testing.T) {
 		}
 		defer sn.Release()
 		var n, distinct, bad int
-		q := "SELECT count(*), count(DISTINCT attrs::VARCHAR), count(*) FILTER (WHERE attrs IS NULL OR attrs['req'] <> regexp_extract(body, '[0-9]+$')) FROM " + sn.From(Logs).String()
+		q := "SELECT count(*), count(DISTINCT attrs::VARCHAR), count(*) FILTER (WHERE attrs IS NULL OR attrs['req'] <> regexp_extract(body, '[0-9]+$')) FROM " + sn.From(ctx, Logs).String()
 		if err := st.DB.QueryRowContext(ctx, q).Scan(&n, &distinct, &bad); err != nil {
 			t.Fatal(err)
 		}

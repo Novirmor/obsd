@@ -257,7 +257,7 @@ func TestParallelRemoteHotFanOutAndTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	if err := q.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+sn.From(Logs).String()).Scan(&count); err != nil {
+	if err := q.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+sn.From(ctx, Logs).String()).Scan(&count); err != nil {
 		sn.Release()
 		t.Fatalf("parallel hot query failed (sequential fan-out would time out on 3-party barrier): %v", err)
 	}
@@ -290,7 +290,7 @@ func TestParallelRemoteHotFanOutAndTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = qTimeout.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+sn2.From(Logs).String()).Scan(&count)
+	err = qTimeout.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+sn2.From(ctx, Logs).String()).Scan(&count)
 	sn2.Release()
 	elapsed := time.Since(t0)
 	if err == nil {

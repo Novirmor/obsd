@@ -59,7 +59,9 @@ func (sn *Snapshot) addWarning(w string) {
 // named): a query names the signal it reads, so it does not pay for
 // flushing the others inside its critical path.
 func (s *Store) Acquire(ctx context.Context, signals ...string) (*Snapshot, error) {
-	s.makeVisible(signals...)
+	if err := s.makeVisible(signals...); err != nil {
+		return nil, err
+	}
 	if err := s.publishLate(ctx); err != nil { // before local readers see the rows
 		return nil, err
 	}
@@ -117,7 +119,7 @@ func (sn *Snapshot) Release() {
 // resolved the series IDs (and tenant) from this snapshot's series index.
 // Committed rows can still prune on metric_name. Hot rows need no name
 // lookup or join; the caller must constrain tenant and series IDs.
-func (sn *Snapshot) SampleValuesByID(lakePredicate sqlb.SQL) sqlb.SQL {
+func (sn *Snapshot) SampleValuesByID(ctx context.Context, lakePredicate sqlb.SQL) sqlb.SQL {
 	return sn.sampleValuesByID(context.Background(), lakePredicate, math.MinInt64, RemoteFilter{})
 }
 
@@ -148,8 +150,8 @@ func (sn *Snapshot) sampleValuesByID(ctx context.Context, lakePredicate sqlb.SQL
 // From returns a parenthesized relation over lake + hot data for t. Naming
 // the columns the caller reads leaves the others, and the dictionary joins
 // behind them, out of the statement: DuckDB plans it faster.
-func (sn *Snapshot) From(t *Table, cols ...string) sqlb.SQL {
-	return sn.lakeAndHot(t, cols, sn.hotParts(context.Background(), t, math.MinInt64, RemoteFilter{}, cols))
+func (sn *Snapshot) From(ctx context.Context, t *Table, cols ...string) sqlb.SQL {
+	return sn.lakeAndHot(t, cols, sn.hotParts(ctx, t, math.MinInt64, RemoteFilter{}, cols))
 }
 
 // FromWithFilter is From with the remote hot parts narrowed by f and a lower
@@ -192,7 +194,7 @@ func (sn *Snapshot) hotParts(ctx context.Context, t *Table, fromNs int64, f Remo
 		if name, ok := g.names[t]; ok {
 			if len(t.Derive) > 0 {
 				out = append(out, sqlb.Fmt("SELECT %s FROM memory.main.%s h LEFT JOIN (%s) s ON s.series_id = h.series_id",
-					read.hotDerivedSelect(), sqlb.Ident(name), sn.seriesLookup()))
+					read.hotDerivedSelect(), sqlb.Ident(name), sn.seriesLookup(ctx)))
 			} else {
 				out = append(out, sqlb.Fmt("SELECT %s FROM %s", read.hotProjection(), read.hotSource(name)))
 			}
@@ -204,11 +206,11 @@ func (sn *Snapshot) hotParts(ctx context.Context, t *Table, fromNs int64, f Remo
 // seriesLookup maps series_id to metric_name over everything visible to this
 // snapshot, plus the current lake (covers a series row flushed by a newer
 // snapshot than the pinned one while a sample of it is still hot).
-func (sn *Snapshot) seriesLookup() sqlb.SQL {
+func (sn *Snapshot) seriesLookup(ctx context.Context) sqlb.SQL {
 	if sn.seriesRel.IsZero() {
 		sn.seriesRel = sqlb.Fmt(
 			"SELECT series_id, any_value(metric_name) AS metric_name FROM ((SELECT series_id, metric_name FROM %s) UNION ALL (SELECT series_id, metric_name FROM lake.metrics_series)) GROUP BY series_id",
-			sn.From(MetricsSeries))
+			sn.From(ctx, MetricsSeries))
 	}
 	return sn.seriesRel
 }

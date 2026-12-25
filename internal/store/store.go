@@ -163,6 +163,9 @@ type signalBuf struct {
 	unflushedRows int64
 	scratch       []driver.Value
 	failed        error // sticky: an appender flush failed
+	// lostRows is set with failed when acknowledged rows may be missing from
+	// the hot tables, so reads fail too. Read without mu.
+	lostRows atomic.Pointer[error]
 
 	wal   walSink // nil without a WAL
 	walCh chan walJob

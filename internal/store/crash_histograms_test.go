@@ -113,7 +113,7 @@ func TestHistogramSIGKILLAfterACK(t *testing.T) {
 		defer sn.Release()
 		var rows, distinct int
 		if err := s.DB.QueryRowContext(context.Background(),
-			"SELECT count(*), count(DISTINCT ts) FROM "+sn.From(store.MetricsHistograms).String()+" WHERE tenant_id = 't1'").Scan(&rows, &distinct); err != nil {
+			"SELECT count(*), count(DISTINCT ts) FROM "+sn.From(t.Context(), store.MetricsHistograms).String()+" WHERE tenant_id = 't1'").Scan(&rows, &distinct); err != nil {
 			t.Fatal(err)
 		}
 		if rows != 20 || distinct != 20 {

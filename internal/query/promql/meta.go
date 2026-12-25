@@ -72,7 +72,7 @@ func (e *Engine) Series(ctx context.Context, tenant string, sets [][]*labels.Mat
 	var out []model.Labels
 	err := e.withSnapshot(ctx, func(sn *store.Snapshot) error {
 		q := withLimit(sqlb.Fmt("SELECT map_keys(labels), map_values(labels) FROM (SELECT any_value(labels) AS labels FROM %s WHERE %s GROUP BY series_id) ORDER BY labels",
-			sn.From(store.MetricsSeries), seriesWhere(tenant, sets, start, end)), limit)
+			sn.From(ctx, store.MetricsSeries), seriesWhere(tenant, sets, start, end)), limit)
 		rows, err := e.st.Query(ctx, q)
 		if err != nil {
 			return execErr(ctx, err)
@@ -116,7 +116,7 @@ func (e *Engine) LabelNames(ctx context.Context, tenant string, sets [][]*labels
 	var out []string
 	err := e.withSnapshot(ctx, func(sn *store.Snapshot) error {
 		q := withLimit(sqlb.Fmt("SELECT DISTINCT unnest(map_keys(labels)) AS n FROM %s WHERE %s ORDER BY n",
-			sn.From(store.MetricsSeries), seriesWhere(tenant, sets, start, end)), limit)
+			sn.From(ctx, store.MetricsSeries), seriesWhere(tenant, sets, start, end)), limit)
 		var err error
 		out, err = e.strings(ctx, q)
 		return err
@@ -133,7 +133,7 @@ func (e *Engine) LabelValues(ctx context.Context, tenant, name string, sets [][]
 			col = sqlb.Fmt("metric_name")
 		}
 		q := withLimit(sqlb.Fmt("SELECT DISTINCT %s AS v FROM %s WHERE %s AND %s IS NOT NULL ORDER BY v",
-			col, sn.From(store.MetricsSeries), seriesWhere(tenant, sets, start, end), col), limit)
+			col, sn.From(ctx, store.MetricsSeries), seriesWhere(tenant, sets, start, end), col), limit)
 		var err error
 		out, err = e.strings(ctx, q)
 		return err
@@ -156,7 +156,7 @@ func (e *Engine) Metadata(ctx context.Context, tenant, metric string, limit int)
 			cond = sqlb.Fmt("%s AND metric_name = %s", cond, strLit(metric))
 		}
 		q := sqlb.Fmt("SELECT DISTINCT metric_name, coalesce(type,''), coalesce(help,''), coalesce(unit,'') FROM %s WHERE %s ORDER BY 1",
-			sn.From(store.MetricsMetadata), cond)
+			sn.From(ctx, store.MetricsMetadata), cond)
 		rows, err := e.st.Query(ctx, q)
 		if err != nil {
 			return execErr(ctx, err)

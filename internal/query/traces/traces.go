@@ -81,7 +81,7 @@ func (e *Engine) Services(ctx context.Context, tenant string, start, end time.Ti
 	err := e.run(ctx, func(ctx context.Context, sn *store.Snapshot) error {
 		var err error
 		out, err = e.strings(ctx, sqlb.Fmt("SELECT DISTINCT service_name FROM %s WHERE tenant_id = %s AND start_ts BETWEEN %s AND %s ORDER BY 1",
-			sn.From(store.Spans), q(tenant), ts(start), ts(end)))
+			sn.From(ctx, store.Spans), q(tenant), ts(start), ts(end)))
 		return err
 	})
 	return out, err
@@ -99,7 +99,7 @@ func (e *Engine) Operations(ctx context.Context, tenant, service, kind string, s
 		if kind != "" {
 			cond = sqlb.Fmt("%s AND kind = %s", cond, q(kind))
 		}
-		rows, err := e.st.Query(ctx, sqlb.Fmt("SELECT DISTINCT name, kind FROM %s WHERE %s ORDER BY 1, 2", sn.From(store.Spans), cond))
+		rows, err := e.st.Query(ctx, sqlb.Fmt("SELECT DISTINCT name, kind FROM %s WHERE %s ORDER BY 1, 2", sn.From(ctx, store.Spans), cond))
 		if err != nil {
 			return err
 		}
@@ -274,7 +274,7 @@ func (e *Engine) Get(ctx context.Context, tenant, traceID string, start, end tim
 	err := e.run(ctx, func(ctx context.Context, sn *store.Snapshot) error {
 		var err error
 		out, err = e.loadSpans(ctx, sqlb.Fmt("SELECT %s FROM %s WHERE tenant_id = %s AND trace_id = %s AND start_ts BETWEEN %s AND %s",
-			spanCols, sn.From(store.Spans), q(tenant), q(traceID), ts(start), ts(end)))
+			spanCols, sn.From(ctx, store.Spans), q(tenant), q(traceID), ts(start), ts(end)))
 		return err
 	})
 	if err != nil || len(out) == 0 {
@@ -293,7 +293,7 @@ type Dependency struct {
 func (e *Engine) Dependencies(ctx context.Context, tenant string, start, end time.Time) ([]Dependency, error) {
 	out := []Dependency{}
 	err := e.run(ctx, func(ctx context.Context, sn *store.Snapshot) error {
-		from := sn.From(store.Spans)
+		from := sn.From(ctx, store.Spans)
 		cond := sqlb.Fmt("tenant_id = %s AND start_ts BETWEEN %s AND %s", q(tenant), ts(start), ts(end))
 		rows, err := e.st.Query(ctx, sqlb.Fmt(`
 			WITH s AS (SELECT trace_id, span_id, parent_span_id, service_name FROM %s WHERE %s)

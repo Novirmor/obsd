@@ -139,7 +139,7 @@ func keepGroupingLabels(ls model.Labels, grouping []string) model.Labels {
 func (e *Engine) resolveGroupedRateSeriesFromDB(ctx context.Context, idx *rateSeriesIndex, c *compiler, a *parser.AggregateExpr, vs *parser.VectorSelector, lo, hi int64, n, maxIDs int) (bool, error) {
 	groupExpr := sqlfn.KeepLabels(sqlb.Fmt("any_value(labels)"), strList(a.Grouping))
 	meta := sqlb.Fmt(`SELECT series_id, map_keys(%s), map_values(%s) FROM %s WHERE %s GROUP BY series_id ORDER BY series_id LIMIT %s`,
-		groupExpr, groupExpr, c.sn.From(store.MetricsSeries), sqlb.Join(seriesConditions(c.tenant, vs.LabelMatchers, lo, hi), " AND "), sqlb.Int(maxIDs+1))
+		groupExpr, groupExpr, c.sn.From(ctx, store.MetricsSeries), sqlb.Join(seriesConditions(c.tenant, vs.LabelMatchers, lo, hi), " AND "), sqlb.Int(maxIDs+1))
 	rows, err := e.st.Query(ctx, meta)
 	if err != nil {
 		return false, execErr(ctx, err)

@@ -9,6 +9,7 @@
 package promql
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"sort"
@@ -58,6 +59,7 @@ type timing struct {
 }
 
 type compiler struct {
+	ctx          context.Context // of the one query this compiler serves
 	sn           *store.Snapshot
 	tenant       string
 	lookback     int64

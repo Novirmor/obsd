@@ -51,7 +51,7 @@ func scanHistogramRow(t *testing.T, s *store.Store, sn *store.Snapshot, tenant s
 	t.Helper()
 	q := `SELECT series_id, epoch_ms(ts), schema, zero_threshold, zero_count, count, sum, counter_reset_hint,
 		pos_spans, pos_buckets, neg_spans, neg_buckets, custom_values, stale, metric_name
-		FROM ` + sn.From(store.MetricsHistograms).String() + ` WHERE tenant_id = ? ORDER BY ts`
+		FROM ` + sn.From(t.Context(), store.MetricsHistograms).String() + ` WHERE tenant_id = ? ORDER BY ts`
 	var p store.HistogramPoint
 	var ts int64
 	var posSpans, negSpans []any
@@ -154,17 +154,17 @@ func TestMetricsMixedTypeSeriesAcrossHotAndLake(t *testing.T) {
 	}
 	defer sn.Release()
 	var floats, hists int
-	if err := s.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+sn.From(store.MetricsSamples).String()+" WHERE series_id = ?", id).Scan(&floats); err != nil {
+	if err := s.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+sn.From(t.Context(), store.MetricsSamples).String()+" WHERE series_id = ?", id).Scan(&floats); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+sn.From(store.MetricsHistograms).String()+" WHERE series_id = ?", id).Scan(&hists); err != nil {
+	if err := s.DB.QueryRowContext(ctx, "SELECT count(*) FROM "+sn.From(t.Context(), store.MetricsHistograms).String()+" WHERE series_id = ?", id).Scan(&hists); err != nil {
 		t.Fatal(err)
 	}
 	if floats != 2 || hists != 1 {
 		t.Fatalf("mixed series: floats=%d histograms=%d, want 2 and 1", floats, hists)
 	}
 	// The lake copy must be gone from the hot-only view of the same IDs.
-	if err := s.DB.QueryRowContext(ctx, "SELECT count(DISTINCT series_id) FROM "+sn.From(store.MetricsSeries).String()+" WHERE series_id = ?", id).Scan(&floats); err != nil {
+	if err := s.DB.QueryRowContext(ctx, "SELECT count(DISTINCT series_id) FROM "+sn.From(t.Context(), store.MetricsSeries).String()+" WHERE series_id = ?", id).Scan(&floats); err != nil {
 		t.Fatal(err)
 	}
 	if floats != 1 {
@@ -239,7 +239,7 @@ func replayOlderSegment(t *testing.T, version byte) {
 	s := testutil.Store(t, cfg)
 	var n, named int
 	if err := s.DB.QueryRowContext(context.Background(),
-		"SELECT count(*), count(metric_name) FROM "+mustSnapshot(t, s).From(store.MetricsSamples).String()).Scan(&n, &named); err != nil {
+		"SELECT count(*), count(metric_name) FROM "+mustSnapshot(t, s).From(t.Context(), store.MetricsSamples).String()).Scan(&n, &named); err != nil {
 		t.Fatal(err)
 	}
 	if n != 1 || named != 1 {

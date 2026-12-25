@@ -64,7 +64,9 @@ func (s *Store) ServeHot(ctx context.Context, w io.Writer, table string, v, from
 	if t == nil {
 		return 0, fmt.Errorf("unknown table %q", table)
 	}
-	s.makeVisible(t.Signal)
+	if err := s.makeVisible(t.Signal); err != nil {
+		return 0, err
+	}
 	// Every row appended so far is visible now; its late-write marks and
 	// hot histogram metric names must reach Valkey before the rows do.
 	if err := s.publishLate(ctx); err != nil {
@@ -342,6 +344,10 @@ func (sn *Snapshot) fetchWithRetry(ctx context.Context, remotes []string, fromCl
 			remotes, fromCluster = sn.s.remoteURLs(ctx)
 			sn.refreshVersion(ctx)
 			continue
+		}
+		if err := ctx.Err(); err != nil { // the query is gone, not the ingesters
+			sn.s.dropTables(tables)
+			return &remoteRel{fromNs: fromNs, err: err}
 		}
 		if sn.s.hotReadStrict || !fromCluster {
 			sn.s.dropTables(tables)

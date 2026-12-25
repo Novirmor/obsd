@@ -3,7 +3,6 @@ package promql
 // Selectors: series and sample CTEs, vector, matrix and subquery selectors.
 
 import (
-	"context"
 	"fmt"
 	"time"
 
@@ -50,7 +49,7 @@ func seriesConditions(tenant string, ms []*labels.Matcher, lo, hi int64) []sqlb.
 func (c *compiler) seriesCTE(ms []*labels.Matcher, lo, hi int64) sqlb.SQL {
 	conds := seriesConditions(c.tenant, ms, lo, hi)
 	return c.add(sqlb.Fmt("SELECT series_id AS k, any_value(labels) AS labels FROM %s WHERE %s GROUP BY series_id",
-		c.sn.From(store.MetricsSeries), sqlb.Join(conds, " AND ")))
+		c.sn.From(c.ctx, store.MetricsSeries), sqlb.Join(conds, " AND ")))
 }
 
 func sampleConditions(tenant string, ms []*labels.Matcher, lo, hi int64) []sqlb.SQL {
@@ -81,7 +80,7 @@ func (c *compiler) samplesCTE(ms []*labels.Matcher, ser sqlb.SQL, lo, hi int64) 
 	conds := sampleConditions(c.tenant, ms, lo, hi)
 	conds = append(conds, sqlb.Fmt("series_id IN (SELECT k FROM %s)", ser))
 	return c.add(sqlb.Fmt("SELECT series_id AS k, epoch_ms(ts) AS st, value AS v FROM %s WHERE %s",
-		c.sn.FromSince(context.Background(), store.MetricsSamples, lo*int64(time.Millisecond), store.RemoteFilter{Tenant: c.tenant, Metric: metricOf(ms)}), sqlb.Join(conds, " AND ")))
+		c.sn.FromSince(c.ctx, store.MetricsSamples, lo*int64(time.Millisecond), store.RemoteFilter{Tenant: c.tenant, Metric: metricOf(ms)}), sqlb.Join(conds, " AND ")))
 }
 
 // window returns the data bounds needed to evaluate a selector over tm.

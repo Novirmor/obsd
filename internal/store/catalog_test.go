@@ -43,7 +43,7 @@ func TestCatalogBackends(t *testing.T) {
 			sn, _ := s.Acquire(ctx)
 			defer sn.Release()
 			var n int
-			if err := s.DB.QueryRow("SELECT count(*) FROM "+sn.From(store.MetricsSamples).String()+" WHERE tenant_id = ?", tenant).Scan(&n); err != nil {
+			if err := s.DB.QueryRow("SELECT count(*) FROM "+sn.From(ctx, store.MetricsSamples).String()+" WHERE tenant_id = ?", tenant).Scan(&n); err != nil {
 				t.Fatal(err)
 			}
 			if n != 1 {
