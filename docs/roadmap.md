@@ -1,10 +1,13 @@
 # Roadmap
 
-obsd is **0.x experimental software** (`v0.4.0`, 2026-12-24). The documented
+obsd is **0.x experimental software** (`v0.4.1`, 2026-12-25). The documented
 contracts (lake schema, WAL layout, HTTP API surface) may still change between
 minor versions, and there is no support commitment.
 
-## Current release (`v0.4.0`)
+## Current release (`v0.4.1`)
+
+`v0.4.1` is a security release of `v0.4.0`: a crafted OTLP request could stop
+obsd ([changelog](../CHANGELOG.md)). `v0.4.0` brought the following.
 
 The new server features are off by default. Plan and acceptance criteria for
 the first three: [v0.4.0-plan.md](v0.4.0-plan.md).

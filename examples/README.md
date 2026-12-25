@@ -52,7 +52,7 @@ The image includes the DuckDB extensions, so it downloads nothing at start.
 
 ### Verify an image
 
-Releases after 0.4.0 are signed: GitHub records which commit and workflow built
+Releases from 0.4.1 on are signed: GitHub records which commit and workflow built
 the image. Check it with the [GitHub CLI](https://cli.github.com/):
 
 ```bash
