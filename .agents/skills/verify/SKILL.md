@@ -40,5 +40,6 @@ whether the change also needs L3 or L4. Levels and suites:
 | `Taskfile.yml`, `taskfiles/` | `go test ./test/taskfile/`, then the changed task itself | the level the task belongs to |
 | `mise.toml` | `mise install`, then `task test:l1` | none |
 | `test/perf/`, `tools/` (Python) | `task test:py`, `task lint-py` | none |
-| `.github/workflows/` | `actionlint` | none |
+| `.github/workflows/` | `actionlint`, `zizmor --offline .github` | none |
+| `go.mod` | `uv run --no-project python tools/checknotices.py` (`--write` regenerates) | none |
 | Markdown only | `uv run --no-project python tools/checkdocs.py`, `uv run --no-project python tools/checklinks.py` | none |

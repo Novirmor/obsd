@@ -47,7 +47,7 @@ presets, roles and tenants.
 | Purpose | Entry points |
 |:---|:---|
 | Build and checks | `build`, `check`, `ci`, `vet`, `lint`, `lint-py`, `complexity`, `fmt`, `deadcode` |
-| Security (`taskfiles/security.yml`) | `security` (`security:all`), `security:secrets` (`gitleaks`), `security:vuln` (`govulncheck`), `security:trivy`, `security:trivy-image` |
+| Security (`taskfiles/security.yml`) | `security` (`security:all`), `security:secrets` (`gitleaks`), `security:vuln` (`govulncheck`), `security:semgrep` (Semgrep Community rules), `security:trivy`, `security:trivy-image` |
 | 5-level test suite | `test:l1` (pre-commit), `test:l2` (pre-push), `test:l3` (CI), `test:l4` (dev/Docker + short report), `test:l5` (VPS + full report) |
 | Local stacks (`taskfiles/dev.yml`) | `dev:up`/`dev:down`, `dev:standalone-up`/`dev:standalone-down`, `dev:split-up`/`dev:split-down`, `dev:compare-up`/`dev:compare-down`, `dev:demo-large` |
 | Conformance and e2e (`taskfiles/test.yml`) | `test:e2e`, `test:e2e-split`, `test:e2e-redis`, `test:e2e-ha`, their `-secure` variants, `test:helm`, `test:correctness`, `test:compliance-nh` |
