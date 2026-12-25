@@ -40,11 +40,12 @@ Verification:
 | Pipeline | label filters (string, number, duration, bytes, combined with `and`/`or`/`,`), `line_format`, `label_format`, `drop`, `keep`, `decolorize`, `unwrap` (incl. `duration()`, `bytes()`) |
 | Range aggregations | `count_over_time`, `rate`, `bytes_over_time`, `bytes_rate`, `sum/avg/min/max/first/last/stddev/stdvar/quantile_over_time`, `rate_counter`, `absent_over_time`, plus `offset` and `by`/`without` on unwrapped aggregations |
 | Outer expressions | `sum`, `avg`, `min`, `max`, `count`, `stddev`, `stdvar`, `topk`, `bottomk`, `sort`, `sort_desc` (`by`/`without`), arithmetic and comparison operators (`bool`), `and`/`or`/`unless`, `vector()`, `label_replace` |
-| APIs | `query`, `query_range`, `labels`, `label/<name>/values`, `series`, `index/stats`, `index/volume(_range)`, `push` (protobuf+snappy, JSON), `detected_labels`, `detected_fields`, `detected_field/<name>/values`; stub for `patterns` |
+| APIs | `query`, `query_range`, `labels`, `label/<name>/values`, `series`, `index/stats`, `index/volume(_range)`, `push` (protobuf+snappy, JSON), `detected_labels`, `detected_fields`, `detected_field/<name>/values`, `tail`; stub for `patterns` |
 
 Three things to know about how logs are queried:
 - **Fast path:** `count_over_time`, `rate`, `bytes_*` with only line filters (and `drop __error__`) are computed entirely in DuckDB. A wrapping `sum by (...)` is folded into the SQL grouping. Other metric queries fetch matching lines, run the pipeline in Go, and are capped by `logql.max_metric_lines`.
 - **Labels on returned streams:** OTLP resource attributes listed in `logql.otlp_stream_labels` become stream labels; everything else becomes structured metadata. Each returned stream carries stream labels + structured metadata + parsed labels, as Loki does.
+- **Live tail:** new lines arrive about once a second, also late ones up to 30 seconds old. A connection ends after an hour, as in Loki. A tail that falls more than 30 seconds behind skips to the present and reports it in `dropped_entries`. Browser pages of another origin are refused.
 - **Level detection:** a `detected_level` field is derived from the severity or the line text.
 
 ## Traces (Jaeger API)

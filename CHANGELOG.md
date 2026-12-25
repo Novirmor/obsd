@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Live tail** (`/loki/api/v1/tail`) for Grafana's Live button, in standalone
+  and split. `OBSD_TAIL_MAX_CONNECTIONS` limits the connections.
+- **Detected labels and fields** for Grafana's Logs Drilldown:
+  `detected_labels`, `detected_fields` and `detected_field/<name>/values` answer
+  as Loki 3.5 does, instead of with an empty list.
 - **Alerts on logs:** `OBSD_RULE_LOG_FILES` names rule files with LogQL metric
   queries, evaluated locally or over `OBSD_RULE_QUERY_URL`
   ([guide](docs/configuration.md#alerts-on-logs)).
@@ -18,9 +23,6 @@ All notable changes to this project will be documented in this file.
   needs a place to write the series: the `ingest` role, or `remote_write` for a
   separate ruler; without one obsd warns at the start. Tuning:
   `OBSD_RULE_FOR_GRACE`, `OBSD_RULE_OUTAGE_TOLERANCE`.
-- **Detected labels and fields** for Grafana's Logs Drilldown:
-  `detected_labels`, `detected_fields` and `detected_field/<name>/values` answer
-  as Loki 3.5 does, instead of with an empty list.
 
 ## [0.4.1] - 2026-12-25
 

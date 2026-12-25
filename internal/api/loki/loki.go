@@ -20,6 +20,7 @@ type API struct {
 	Engine  *logql.Engine
 	Ingest  *ingest.Service
 	Version string
+	Tails   *Tails
 }
 
 type resp struct {
@@ -208,6 +209,14 @@ type series struct {
 	Values [][]any           `json:"values,omitempty"`
 }
 
+func encodeStream(s logql.Stream) stream {
+	vals := make([][2]string, len(s.Entries))
+	for i, e := range s.Entries {
+		vals[i] = [2]string{strconv.FormatInt(e.Ts, 10), e.Line}
+	}
+	return stream{Stream: s.Labels.Map(), Values: vals}
+}
+
 func point(p promql.Point) []any {
 	return []any{apiutil.TimeSeconds(p.T), apiutil.FormatFloat(p.V)}
 }
@@ -224,12 +233,8 @@ func encode(res *logql.Result) map[string]any {
 		ss := make([]stream, 0, len(res.Streams))
 		total := 0
 		for _, s := range res.Streams {
-			vals := make([][2]string, len(s.Entries))
-			for i, e := range s.Entries {
-				vals[i] = [2]string{strconv.FormatInt(e.Ts, 10), e.Line}
-			}
-			total += len(vals)
-			ss = append(ss, stream{Stream: s.Labels.Map(), Values: vals})
+			total += len(s.Entries)
+			ss = append(ss, encodeStream(s))
 		}
 		stats["summary"].(map[string]any)["totalEntriesReturned"] = total
 		out["result"] = ss
