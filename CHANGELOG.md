@@ -11,6 +11,10 @@ All notable changes to this project will be documented in this file.
   could send it. The arithmetic no longer overflows, and the gRPC receiver now
   answers any panic with an error, as the HTTP one did.
 
+### Fixed
+- **Malformed Loki requests get 400,** as from Loki, instead of an answer to the
+  parameters that could be read.
+
 ## [0.4.0] - 2026-12-24
 
 Span metrics, access control, a Helm chart, dashboards and automatic backups.

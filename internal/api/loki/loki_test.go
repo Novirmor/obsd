@@ -1,6 +1,7 @@
 package loki
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -31,5 +32,19 @@ func TestPushRateLimitedSetsRetryAfter(t *testing.T) {
 	}
 	if got := rec.Header().Get("Retry-After"); got != "1" {
 		t.Fatalf("Retry-After = %q, want 1", got)
+	}
+}
+
+// Loki answers a malformed form with 400. Dropping the bad pair and running
+// the rest would answer a different query without saying so.
+func TestMalformedFormIsBadRequest(t *testing.T) {
+	mux := http.NewServeMux()
+	(&API{}).RegisterRead(mux, func(h http.Handler) http.Handler { return h })
+	for _, p := range []string{"query", "query_range", "labels", "label/app/values", "series", "index/stats", "index/volume", "format_query"} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("GET", "/loki/api/v1/"+p+"?query=%7Bapp%3D%22a%22%7D&start=%zz", nil))
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400", p, rec.Code)
+		}
 	}
 }

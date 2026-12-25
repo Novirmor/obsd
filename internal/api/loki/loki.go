@@ -53,7 +53,17 @@ func (a *API) RegisterWrite(mux *http.ServeMux, wrap func(http.Handler) http.Han
 }
 
 func (a *API) RegisterRead(mux *http.ServeMux, wrap func(http.Handler) http.Handler) {
-	h := func(p string, fn http.HandlerFunc) { mux.Handle(p, wrap(fn)) }
+	h := func(p string, fn http.HandlerFunc) {
+		mux.Handle(p, wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Loki refuses a malformed form; running with the parameters that
+			// did parse would answer another query than the one asked.
+			if err := apiutil.Form(r); err != nil {
+				badRequest(w, err)
+				return
+			}
+			fn(w, r)
+		})))
+	}
 	h("/loki/api/v1/query", a.query)
 	h("/loki/api/v1/query_range", a.queryRange)
 	h("/loki/api/v1/labels", a.labels)
@@ -71,7 +81,6 @@ func (a *API) RegisterRead(mux *http.ServeMux, wrap func(http.Handler) http.Hand
 	})
 	h("/loki/api/v1/patterns", func(w http.ResponseWriter, r *http.Request) { ok(w, []any{}) })
 	h("/loki/api/v1/format_query", func(w http.ResponseWriter, r *http.Request) {
-		r.ParseForm()
 		if _, err := logql.Parse(r.FormValue("query")); err != nil {
 			badRequest(w, err)
 			return
@@ -161,7 +170,6 @@ func (a *API) run(w http.ResponseWriter, r *http.Request, req logql.Request) {
 }
 
 func (a *API) query(w http.ResponseWriter, r *http.Request) {
-	r.ParseForm()
 	ts, err := timeParam(r, "time", time.Now())
 	if err != nil {
 		badRequest(w, err)
@@ -174,7 +182,6 @@ func (a *API) query(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) queryRange(w http.ResponseWriter, r *http.Request) {
-	r.ParseForm()
 	start, end, err := a.parseRange(r)
 	if err != nil {
 		badRequest(w, err)
@@ -252,7 +259,6 @@ func encode(res *logql.Result) map[string]any {
 }
 
 func (a *API) labels(w http.ResponseWriter, r *http.Request) {
-	r.ParseForm()
 	start, end, err := a.parseRange(r)
 	if err != nil {
 		badRequest(w, err)
@@ -267,7 +273,6 @@ func (a *API) labels(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) labelValues(w http.ResponseWriter, r *http.Request) {
-	r.ParseForm()
 	start, end, err := a.parseRange(r)
 	if err != nil {
 		badRequest(w, err)
@@ -282,7 +287,6 @@ func (a *API) labelValues(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) series(w http.ResponseWriter, r *http.Request) {
-	r.ParseForm()
 	start, end, err := a.parseRange(r)
 	if err != nil {
 		badRequest(w, err)
@@ -301,7 +305,6 @@ func (a *API) series(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) stats(w http.ResponseWriter, r *http.Request) {
-	r.ParseForm()
 	start, end, err := a.parseRange(r)
 	if err != nil {
 		badRequest(w, err)
@@ -316,7 +319,6 @@ func (a *API) stats(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) volume(w http.ResponseWriter, r *http.Request) {
-	r.ParseForm()
 	start, end, err := a.parseRange(r)
 	if err != nil {
 		badRequest(w, err)
