@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- **Alerts keep waiting over a restart.** The ruler started the `for:` time of
+  every alert again. It now reads the `ALERTS_FOR_STATE` series back, as
+  Prometheus does, with the local engine and with `OBSD_RULE_QUERY_URL`. This
+  needs a place to write the series: the `ingest` role, or `remote_write` for a
+  separate ruler; without one obsd warns at the start. Tuning:
+  `OBSD_RULE_FOR_GRACE`, `OBSD_RULE_OUTAGE_TOLERANCE`.
+
 ## [0.4.1] - 2026-12-25
 
 A security release: update if clients you do not fully trust can send OTLP data.

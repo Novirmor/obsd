@@ -9,6 +9,8 @@ import (
 	"os/signal"
 	"syscall"
 
+	promconfig "github.com/prometheus/prometheus/config"
+
 	"github.com/novirmor/obsd/internal/api/apiutil"
 	"github.com/novirmor/obsd/internal/api/prom"
 	"github.com/novirmor/obsd/internal/config"
@@ -32,15 +34,18 @@ func (s *Server) initRuler(cfg *config.Config, log *slog.Logger) error {
 	if extURL == "" {
 		extURL = "http://localhost:9090"
 	}
-	queryFn := ruler.LocalQueryFunc(s.PromQL, tenant)
+	source := ruler.LocalSource(s.PromQL, tenant)
 	if qURL := os.Getenv("OBSD_RULE_QUERY_URL"); qURL != "" {
-		queryFn = ruler.RemoteQueryFunc(qURL, tenant, cfg.Auth.TenantHeader, nil)
+		source = ruler.RemoteSource(qURL, tenant, cfg.Auth.TenantHeader, nil)
 	}
 	app := ruler.NoopAppendable()
 	if cfg.HasRole("ingest") {
 		app = scraper.NewIngestAppendable(s.Ingest, tenant)
 	}
-	rl, err := ruler.New(ruleCfg, queryFn, app, extURL, log)
+	rl, err := ruler.New(ruler.Options{
+		ConfigPath: ruleCfg, Source: source, Appendable: app, Persistent: func(*promconfig.Config) bool { return cfg.HasRole("ingest") },
+		ExternalURL: extURL, Log: log,
+	})
 	if err != nil {
 		return err
 	}
