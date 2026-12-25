@@ -64,7 +64,7 @@ the first three: [v0.4.0-plan.md](v0.4.0-plan.md).
 
 ## Next (`v0.5.0`): safer to rely on
 
-Draft; details and acceptance criteria: [v0.5.0-plan.md](v0.5.0-plan.md).
+In progress; details and acceptance criteria: [v0.5.0-plan.md](v0.5.0-plan.md).
 
 - **Code and supply-chain checks:** Semgrep, correctness linters and a workflow
   audit in the gate, a weekly vulnerability scan, signed images with an SBOM.
