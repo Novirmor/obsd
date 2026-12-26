@@ -10,7 +10,7 @@ s3:
   createBucket: true
   existingSecret: obsd-s3
 postgres: {existingSecret: obsd-postgres}
-valkey: {address: "valkey:6379"}
+valkey: {address: "valkey:6379", existingSecret: obsd-valkey}
 tls: {existingSecret: obsd-tls, privateCA: true}
 tokens: {existingSecret: obsd-tokens}
 ingester:

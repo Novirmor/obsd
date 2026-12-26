@@ -26,6 +26,7 @@ prefixes. These are existing interfaces, not interchangeable aliases.
 | `OBSD_OTLP_EXP_HISTOGRAMS` | `classic` | How OTLP exponential histograms are stored. `classic`: `_bucket`, `_sum` and `_count` series. `native`: native histograms, as Prometheus stores them ([details](query-languages.md)). Any other value stops the server at start-up. Set it on the ingesters in split mode. |
 | `OBSD_METRICS_HOT_MAX_BYTES` | `ingest.hot_max_bytes` | Go only: generation-size trigger for the metrics signal only. A larger value amortises the metrics flush sort/Parquet/commit cost; 16 MiB measured best on the 512 MiB benchmark profile. The hot buffer still grows in memory, so this is a memory-throughput trade. |
 | `OBSD_HOT_BACKLOG_MAX_BYTES` | 8 × `ingest.hot_max_bytes` | Limit on hot data that was rotated for a lake flush but is not committed yet. It grows while flushes fail (object store, catalog or Redis unavailable). Past it, writes get 503 with `Retry-After` (gRPC `Unavailable`) instead of growing memory until DuckDB fails. `0` turns the limit off. `obsd_hot_backlog_bytes` shows the current value. |
+| `OBSD_DISK_MIN_FREE_BYTES` | 5 % of the volume, at most 1 GiB | Free space on each volume with the WAL, local Parquet files or a catalog file below which writes get 503 with `Retry-After`. Queries, flushes and retention go on, and writes come back once a tenth more than this is free. The space also has to hold what is flushed meanwhile. `0`: never refuse. |
 | `OBSD_TRACES_HOT_MAX_BYTES` | `ingest.hot_max_bytes` | Generation-size trigger for the traces signal only. Each flush has a fixed cost of about 25–40 ms (DuckLake commit, a new file, rotation), and at 8 MB a span generation holds only about 20k spans, so span ingest flushes back to back. 16–64 MB cut 400k-span ingest time by 10–15% on a workstation; on a VPS 32 MB gave +5% spans/s for about +150 MiB peak memory in a 512 MiB container, so the default stays. Same memory trade as above. |
 
 ## Queries and caching
@@ -35,8 +36,14 @@ prefixes. These are existing interfaces, not interchangeable aliases.
 | `OBSD_RESULTS_CACHE_BYTES` | `16777216` (16 MiB) | Size of the in-process PromQL range-query results cache. `0` disables it. With Redis, only `0` matters (it disables the cache). |
 | `OBSD_RESULTS_CACHE_LATE` | `5m` | Lateness bound. Cached points are never newer than `now − bound`. Writes with samples older than the bound mark their series, and results that contain those series are recomputed. |
 | `OBSD_REDIS_ADDR` | unset | Redis `host:port` for split deployments, set on every ingester and querier. Queriers keep cache entries there, and ingesters publish late-write marks. Without it, a split querier runs no cache, because it cannot see the ingesters' late writes. Standalone ignores it and uses the in-process cache. Run Redis with `maxmemory` and `maxmemory-policy volatile-lru`. Redis is also on the write path for late samples: an ingester publishes their marks before the rows reach a querier or the lake. While Redis is unreachable, queries over those rows fail and flushes carrying them retry (bounded by `OBSD_HOT_BACKLOG_MAX_BYTES`). The ingester retries the marks every second; `obsd_late_marks_pending` shows how many wait. On-time writes do not need Redis. |
+| `OBSD_REDIS_PASSWORD_FILE` | unset | File with the Valkey password, also for `OBSD_WAL_REDIS_ADDR`. Read for every new connection, so a new password needs no restart. |
+| `OBSD_REDIS_USERNAME` | unset | Valkey ACL user; needs a password. Unset: the default user. |
+| `OBSD_REDIS_TLS` | `off` | `on`: connect to Valkey with TLS (1.2 or later) and check its certificate against the host name in the address. |
+| `OBSD_REDIS_TLS_CA_FILE` | the system's CAs | PEM file with the CA of the Valkey certificate. |
+| `OBSD_REDIS_TLS_CERT_FILE`, `OBSD_REDIS_TLS_KEY_FILE` | unset | Client certificate. Valkey asks for one unless it runs with `tls-auth-clients no`. |
 | `OBSD_DUCKSTREAM` | `on` | Go only: `on` or `off`. `off` makes the grouped-rate scan use Arrow instead of the streaming C scan. The streaming scan is active only with the pinned duckdb-go version. |
 | `OBSD_QUERY_PRIORITY` | `off` | `on`: while a query runs, at most one write fewer than there are CPUs (at least one) is processed at a time; others wait. Dashboards answer faster when ingest uses all CPUs; past what the machine can take, ingest is about 5% slower ([measurements](perf-0.4.0.md#step-6-query-priority)). For nodes with both the `ingest` and `query` roles. |
+| `OBSD_TAIL_MAX_CONNECTIONS` | `10` | Open live tail connections (`/loki/api/v1/tail`) per process; further ones get 429. Each runs one log query a second. `0`: no live tail. |
 
 ## Split mode
 
@@ -65,9 +72,12 @@ prefixes. These are existing interfaces, not interchangeable aliases.
 | `OBSD_HTTP_READ_TIMEOUT` | `2m` | Time a client gets to send a whole HTTP request, body included, on every HTTP listener. It stops a client from holding a connection by sending a body slowly. `0` turns it off. Responses have no write timeout; `query.timeout` bounds query work. |
 | `OBSD_SCRAPE_CONFIG` | unset | Path to a Prometheus-compatible YAML file (`scrape_configs`, `remote_write`, `global`). Required for `-roles scrape` and `-roles agent`; optional on `ingest` nodes to enable embedded exporter scraping. |
 | `OBSD_RULE_CONFIG` | unset | Path to a Prometheus-compatible YAML file (`rule_files`, `alerting.alertmanagers`, `remote_write`, `global`). Required for `-roles rule`. |
+| `OBSD_RULE_LOG_FILES` | unset | Rule files with [LogQL expressions](configuration.md#alerts-on-logs): comma-separated paths or patterns, relative to the directory of `OBSD_RULE_CONFIG`. |
 | `OBSD_RULE_QUERY_URL` | unset | Remote Prometheus HTTP API base URL queried by `-roles rule` (required for standalone `-roles rule`; optional override when combined with `query`). |
 | `OBSD_RULE_EXTERNAL_URL` | `http://localhost:9090` | External URL included in Alertmanager notifications sent by the ruler. |
 | `OBSD_RULE_TENANT` | `auth.default_tenant` | Tenant ID used by the ruler for rule queries and recording rule writes. |
+| `OBSD_RULE_FOR_GRACE` | `10m` | After a restart, an alert that was close to firing waits at least this long, so that data can arrive first. An alert with a shorter `for:` starts its wait again. `0s`: always go on where the wait stopped. |
+| `OBSD_RULE_OUTAGE_TOLERANCE` | `1h` | Longest time without the ruler after which the wait of an alert still goes on. |
 | `OBSD_SPAN_METRICS` | `off` | `on`: count the stored spans and write them as [span metrics](configuration.md#span-metrics). Acts on nodes with the `ingest` role. |
 | `OBSD_SPAN_METRICS_INTERVAL` | `15s` | Time between two writes of the span metrics, at least `1s`. |
 | `OBSD_SPAN_METRICS_LIMIT` | `1000` | Combinations of service, span name, kind and status counted per tenant and node. Each is 20 series. Spans past the limit count under one series with `otel_metric_overflow="true"`. |

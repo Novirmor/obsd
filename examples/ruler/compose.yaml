@@ -33,6 +33,7 @@ services:
     ports: ["9092:9090"]
     environment:
       OBSD_RULE_QUERY_URL: http://obsd:9090
+      OBSD_RULE_LOG_FILES: /etc/obsd/log-rules.yml
       OBSD_RULE_EXTERNAL_URL: http://localhost:9090
       OBSD_WAL_DIR: /data/ruler-wal
     volumes:
@@ -40,6 +41,7 @@ services:
       - ./ruler.yml:/etc/obsd/ruler.yml:ro
       - ./rules.yml:/etc/obsd/rules.yml:ro
       - ./span-rules.yml:/etc/obsd/span-rules.yml:ro
+      - ./log-rules.yml:/etc/obsd/log-rules.yml:ro
     depends_on: {obsd: {condition: service_healthy}}
 
 volumes:

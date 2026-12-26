@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -20,6 +22,8 @@ import (
 	"github.com/prometheus/prometheus/notifier"
 	"github.com/prometheus/prometheus/rules"
 	"github.com/prometheus/prometheus/storage"
+
+	"github.com/novirmor/obsd/internal/envvar"
 )
 
 // Runner coordinates Prometheus rule evaluation (recording + alerting),
@@ -27,6 +31,7 @@ import (
 type Runner struct {
 	cfgPath     string
 	externalURL string
+	logFiles    []string // patterns of rule files with LogQL
 	log         *slog.Logger
 
 	discMgr     *discovery.Manager
@@ -37,18 +42,35 @@ type Runner struct {
 	cfg     *promconfig.Config
 	cancel  context.CancelFunc
 	started bool
-	stopped bool
+
+	stopState context.CancelFunc // ends a wait for the alert state
+	stopped   bool
 }
 
-// New loads cfgPath and constructs a Runner evaluating rules with queryFn and writing to app.
-func New(cfgPath string, queryFn rules.QueryFunc, app storage.AppendableV2, externalURL string, log *slog.Logger) (*Runner, error) {
-	return NewWithRegistry(cfgPath, queryFn, app, externalURL, prometheus.NewRegistry(), log)
+// Options configure a Runner.
+type Options struct {
+	ConfigPath  string
+	Source      Source
+	Appendable  storage.AppendableV2          // recording rules and the alert state
+	Persistent  func(*promconfig.Config) bool // whether Appendable keeps what it gets
+	ExternalURL string
+	Registerer  prometheus.Registerer // nil: a private one
+	Log         *slog.Logger
 }
 
-// NewWithRegistry loads cfgPath and constructs a Runner registered with reg.
-func NewWithRegistry(cfgPath string, queryFn rules.QueryFunc, app storage.AppendableV2, externalURL string, reg prometheus.Registerer, log *slog.Logger) (*Runner, error) {
+// New loads the rule configuration and constructs a Runner.
+func New(o Options) (*Runner, error) {
+	cfgPath, externalURL, reg, log := o.ConfigPath, o.ExternalURL, o.Registerer, o.Log
 	if externalURL == "" {
 		externalURL = "http://localhost:9090"
+	}
+	grace, err := envvar.Duration("OBSD_RULE_FOR_GRACE", 10*time.Minute, 0, false)
+	if err != nil {
+		return nil, err
+	}
+	outage, err := envvar.Duration("OBSD_RULE_OUTAGE_TOLERANCE", time.Hour, 0, false)
+	if err != nil {
+		return nil, err
 	}
 	extURL, err := url.Parse(externalURL)
 	if err != nil {
@@ -76,30 +98,42 @@ func NewWithRegistry(cfgPath string, queryFn rules.QueryFunc, app storage.Append
 		Registerer:    reg,
 	}, prommodel.UTF8Validation, log)
 
+	if !o.Persistent(promCfg) {
+		log.Warn("the ruler has no place to write to: recording rules are dropped, and alerts that wait (for:) start again after a restart; add the ingest role or remote_write")
+	}
+	stateCtx, stopState := context.WithCancel(ctx)
+	state := &stateQueryable{
+		stop: stateCtx, vector: o.Source.Vector, matrix: o.Source.Matrix,
+		retry: restoreRetry, backoff: 2 * time.Second, log: log,
+	}
+	logFiles := logRulePatterns(os.Getenv("OBSD_RULE_LOG_FILES"), cfgPath)
 	rulesMgr := rules.NewManager(&rules.ManagerOptions{
 		NameValidationScheme: prommodel.UTF8Validation,
 		ExternalURL:          extURL,
-		QueryFunc:            queryFn,
-		NotifyFunc:           rules.SendAlerts(notifierMgr, externalURL),
+		QueryFunc:            o.Source.evaluate,
+		GroupLoader:          &ruleLoader{isLog: func(f string) bool { return matchesAny(logFiles, f) }, log: log},
+		NotifyFunc:           sendAlerts(notifierMgr, externalURL),
 		Context:              ctx,
-		AppendableV2:         app,
-		Queryable:            noopQueryable{},
+		AppendableV2:         o.Appendable,
+		Queryable:            state,
 		Logger:               log,
 		Registerer:           reg,
-		OutageTolerance:      1 * time.Hour,
-		ForGracePeriod:       10 * time.Minute,
+		OutageTolerance:      outage,
+		ForGracePeriod:       grace,
 		ResendDelay:          1 * time.Minute,
 	})
 
 	return &Runner{
 		cfgPath:     cfgPath,
 		externalURL: externalURL,
+		logFiles:    logFiles,
 		log:         log,
 		discMgr:     discMgr,
 		notifierMgr: notifierMgr,
 		rulesMgr:    rulesMgr,
 		cfg:         promCfg,
 		cancel:      cancel,
+		stopState:   stopState,
 	}, nil
 }
 
@@ -133,9 +167,14 @@ func (r *Runner) applyLocked(cfg *promconfig.Config) error {
 	if err := r.discMgr.ApplyConfig(amSD); err != nil {
 		return fmt.Errorf("apply alertmanager discovery config: %w", err)
 	}
-	files, err := expandRuleFiles(cfg.RuleFiles)
+	files, err := expandRuleFiles(slices.Concat(cfg.RuleFiles, r.logFiles))
 	if err != nil {
 		return err
+	}
+	slices.Sort(files)
+	files = slices.Compact(files) // rule_files may match a log rule file too
+	if len(r.logFiles) > 0 && !slices.ContainsFunc(files, r.isLogFile) {
+		r.log.Warn("OBSD_RULE_LOG_FILES matches no file", "patterns", r.logFiles)
 	}
 	interval := time.Duration(cfg.GlobalConfig.EvaluationInterval)
 	if interval <= 0 {
@@ -147,6 +186,8 @@ func (r *Runner) applyLocked(cfg *promconfig.Config) error {
 	r.cfg = cfg
 	return nil
 }
+
+func (r *Runner) isLogFile(f string) bool { return matchesAny(r.logFiles, f) }
 
 // Start applies initial rule and Alertmanager configs and starts evaluation loops.
 func (r *Runner) Start() error {
@@ -190,13 +231,8 @@ func (r *Runner) Stop() {
 	r.stopped = true
 	r.mu.Unlock()
 
+	r.stopState() // the manager waits for its groups
 	r.rulesMgr.Stop()
 	r.notifierMgr.Stop()
 	r.cancel()
-}
-
-type noopQueryable struct{}
-
-func (noopQueryable) Querier(int64, int64) (storage.Querier, error) {
-	return storage.NoopQuerier(), nil
 }

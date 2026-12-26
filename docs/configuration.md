@@ -113,6 +113,39 @@ Labels: `service_name`, `span_name`, `span_kind` (`SPAN_KIND_SERVER`, …),
 - **Do not also send** the connector's own metrics for the same services:
   they have the same names.
 
+## Alerts
+
+The `rule` role evaluates Prometheus rule files and sends alerts to
+Alertmanager. The [all-in-one rules](../examples/all-in-one/rules.yml) watch
+obsd itself and include an always-firing `Watchdog` alert: route it to a service
+outside this machine that raises an alarm when it stops arriving.
+
+### Alerts over a restart
+
+The ruler stores since when each alert is active (`ALERTS_FOR_STATE`) and reads
+it back at the start, so a `for:` wait goes on; the time the ruler was down does
+not count. This needs a place to write to: the `ingest` role in the same
+process, or `remote_write` for a separate ruler. As in Prometheus, an alert with
+a `for:` below 10 minutes starts its wait again
+([`OBSD_RULE_FOR_GRACE`](environment.md)). An alert that is resolved is
+recognized as ended only if its group runs at least every 5 minutes.
+
+### Alerts on logs
+
+Files named in `OBSD_RULE_LOG_FILES` have the format of Prometheus rule files,
+with LogQL metric queries as expressions
+([example](../examples/ruler/log-rules.yml)). Recording rules work too and store
+metrics. A separate ruler sends these queries to the Loki API below
+`OBSD_RULE_QUERY_URL`.
+
+```yaml
+groups:
+  - name: logs
+    rules:
+      - alert: ShopErrors
+        expr: sum(count_over_time({service_name="shop"} |= "error" [5m])) > 10
+```
+
 ## Operations endpoints
 
 ### Admin listener
@@ -223,6 +256,8 @@ time. The Docker images already contain them.
 | `obsd_ingest_appender_flushes_total` | appender flushes that made buffered rows visible, per signal |
 | `obsd_hot_bytes` | bytes buffered in memory, per signal |
 | `obsd_hot_backlog_bytes`, `obsd_hot_backlog_max_bytes` | rotated data waiting for a lake commit, and the limit past which writes get 503 |
+| `obsd_disk_free_bytes`, `obsd_disk_size_bytes`, `obsd_disk_min_free_bytes` | free space, size and write limit of each volume with data of this process, by `path` |
+| `obsd_disk_low` | 1 while writes are refused because a volume is almost full |
 | `obsd_hot_buffer_failed` | 1 once a hot buffer refuses writes until restart |
 | `obsd_flushes_total`, `obsd_flush_errors_total`, `obsd_flush_conflicts_total` | lake flushes, failed flushes, and commit conflicts retried in place |
 | `obsd_backup_last_success_timestamp_seconds`, `obsd_backups_total`, `obsd_backup_errors_total` | time of the newest complete [backup](backup.md) (0: none), backups completed and failed; only with `OBSD_BACKUP_DIR` |
@@ -232,6 +267,7 @@ time. The Docker images already contain them.
 | `obsd_late_marks_pending` | series whose late-write marks wait for Redis (split mode) |
 | `obsd_promql_results_cache_total` | range queries by results-cache outcome |
 | `obsd_query_active`, `obsd_query_cancelled_total` | queries holding a slot, and queries cancelled by the deadline or a disconnect |
+| `obsd_tail_connections` | open live tail connections |
 | `obsd_query_hot_only_reads_total` | query relations built from hot data alone |
 | `obsd_hot_read_retries_total`, `obsd_hot_read_partial_total` | remote hot-read retries during orphan takeover, and queries that fell back to partial hot results |
 | `obsd_cluster_ingesters` | ingester registrations observed in Valkey by state (`active`, `draining`, `orphaned`) |

@@ -69,8 +69,9 @@ type Server struct {
 
 	httpReadTimeout time.Duration // OBSD_HTTP_READ_TIMEOUT
 	backups         backups
-	writes          *writeGate // OBSD_QUERY_PRIORITY
-	adminListen     string     // OBSD_ADMIN_LISTEN; empty: the main listener serves every route
+	writes          *writeGate  // OBSD_QUERY_PRIORITY
+	tails           *loki.Tails // OBSD_TAIL_MAX_CONNECTIONS
+	adminListen     string      // OBSD_ADMIN_LISTEN; empty: the main listener serves every route
 	access          *access.Access
 }
 
@@ -115,6 +116,10 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		return nil, err
 	}
 	warnAdvertisedURL(cfg, adminListen, acc.TLS(), log)
+	tailMax, err := envvar.Int("OBSD_TAIL_MAX_CONNECTIONS", 10, 0)
+	if err != nil {
+		return nil, err
+	}
 	spanOpt, spanOn, err := spanMetricsFromEnv(cfg, log)
 	if err != nil {
 		return nil, err
@@ -124,6 +129,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		return nil, err
 	}
 	s := &Server{cfg: cfg, log: log, Store: st, tenants: tenant.NewResolver(cfg.Auth), httpReadTimeout: readTimeout, backups: bk, adminListen: adminListen, access: acc}
+	s.tails = loki.NewTails(int(tailMax), s.querySlot)
 	s.writes = newWriteGate(queryPriority, &s.queryActive)
 	qn := cfg.Query.MaxConcurrent
 	if qn <= 0 {
@@ -188,12 +194,13 @@ func (s *Server) Handlers() (main, admin http.Handler) {
 	wrap := s.tenants.Middleware
 	pa := &prom.API{Engine: s.PromQL, Ingest: s.Ingest, Log: s.log, Retention: s.cfg.Retain.Metrics, Version: Version}
 	s.registerScraperAndRuler(mux, pa)
-	la := &loki.API{Engine: s.LogQL, Ingest: s.Ingest, Version: Version}
+	la := &loki.API{Engine: s.LogQL, Ingest: s.Ingest, Version: Version, Tails: s.tails}
 	s.registerWrite(mux, pa, la)
 	if s.cfg.HasRole("query") {
 		qwrap := s.queryGate(wrap)
 		pa.RegisterRead(mux, qwrap)
 		la.RegisterRead(mux, qwrap)
+		la.RegisterTail(mux, wrap)
 		ja := &jaeger.API{Engine: s.Traces, DefaultWindow: 24 * time.Hour, SearchLimit: s.cfg.Traces.SearchLimit}
 		ja.Register(mux, qwrap, "", "/jaeger")
 	}
@@ -237,39 +244,6 @@ func (s *Server) recoverer(h http.Handler) http.Handler {
 	})
 }
 
-// queryGate bounds concurrent read queries and applies the query deadline
-// to every query API (Prometheus, Loki, Jaeger), not only PromQL: the
-// shared DuckDB is one engine in one process. Requests queue for a slot;
-// a client that goes away while waiting is refused, and cancellation —
-// client disconnect or deadline — reaches the engine through the request
-// context (the DuckDB driver interrupts the running query).
-func (s *Server) queryGate(next func(http.Handler) http.Handler) func(http.Handler) http.Handler {
-	return func(h http.Handler) http.Handler {
-		return next(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx := r.Context()
-			if s.cfg.Query.Timeout > 0 {
-				var cancel context.CancelFunc
-				ctx, cancel = context.WithTimeout(ctx, s.cfg.Query.Timeout)
-				defer cancel()
-			}
-			select {
-			case s.querySlots <- struct{}{}:
-			case <-ctx.Done():
-				s.queryCancelled.Add(1)
-				http.Error(w, "query timed out waiting for a query slot: "+ctx.Err().Error(), http.StatusServiceUnavailable)
-				return
-			}
-			defer func() { <-s.querySlots }()
-			s.queryActive.Add(1)
-			defer s.queryActive.Add(-1)
-			h.ServeHTTP(w, r.WithContext(ctx))
-			if ctx.Err() != nil {
-				s.queryCancelled.Add(1)
-			}
-		}))
-	}
-}
-
 func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	st := s.Ingest.Stats
 	var p promText
@@ -285,6 +259,7 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	p.counter("obsd_compactions_total", "Lake maintenance runs.", s.compactions.Load())
 	p.counter("obsd_compaction_errors_total", "Failed maintenance runs.", s.compactErrors.Load())
 	p.gauge("obsd_query_active", "Read queries currently holding a query slot.", s.queryActive.Load())
+	p.gauge("obsd_tail_connections", "Open live tail connections.", s.tails.Open())
 	p.counter("obsd_query_cancelled_total", "Queries cancelled by the deadline or the client disconnect, including requests that timed out waiting for a slot.", s.queryCancelled.Load())
 	p.labelled("obsd_hot_bytes", "Approximate bytes buffered in memory.", "gauge", "signal", s.Store.HotBytes())
 	wg := s.Store.WriteGroups()
@@ -295,6 +270,7 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	backlog, backlogMax := s.Store.Backlog()
 	p.gauge("obsd_hot_backlog_bytes", "Estimated bytes of rotated hot generations waiting for a lake commit.", backlog)
 	p.gauge("obsd_hot_backlog_max_bytes", "Backlog past which writes are refused (0: no limit).", backlogMax)
+	s.diskMetrics(&p)
 	p.gauge("obsd_hot_buffer_failed", "1 when a hot buffer stopped accepting writes until restart.", boolGauge(s.Store.Failed() != nil))
 	wr := s.Store.WALReplay()
 	p.labelled("obsd_wal_replayed_rows_total", "Rows recovered from the WAL at startup.", "counter", "signal", column(wr, 0))

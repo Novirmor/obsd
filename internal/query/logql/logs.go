@@ -39,6 +39,16 @@ func (p *page) next(last int64, atLast int, forward bool) {
 	}
 }
 
+func nameSet(names []any) map[string]bool {
+	out := make(map[string]bool, len(names))
+	for _, n := range names {
+		if s, ok := n.(string); ok {
+			out[s] = true
+		}
+	}
+	return out
+}
+
 // scan streams matching lines in order, calling fn until it returns false.
 // Each page starts at the time of the last line read instead of skipping all
 // lines before it, so reading n lines costs n and not n², and the lake prunes
@@ -83,6 +93,9 @@ func (ev *evaluator) scan(le *LogExpr, pushed []*LineFilter, fromNs, toNs int64,
 			l := &Line{Ts: ts, Body: body, Labels: make(map[string]string, len(lk)+len(ak))}
 			toLabels(ak, av, l.Labels)
 			toLabels(lk, lv, l.Labels)
+			if ev.markStream {
+				l.stream = nameSet(lk)
+			}
 			if !stop && !fn(l) {
 				stop = true
 			}
@@ -128,30 +141,43 @@ func (ev *evaluator) logQuery(le *LogExpr, r Request) (*Result, error) {
 	if len(rest) > 0 {
 		batch = max(limit*4, 1000)
 	}
-	idx := map[string]int{}
-	var streams []Stream
+	var ss streamSet
 	count := 0
 	err = ev.scan(le, pushed, from, to, endInclusive, r.Forward, batch, func(l *Line) bool {
 		if !pl.Process(l) {
 			return true
 		}
-		ls := labelsFromMap(l.Labels)
-		key := ls.String()
-		i, ok := idx[key]
-		if !ok {
-			i = len(streams)
-			idx[key] = i
-			streams = append(streams, Stream{Labels: ls})
-		}
-		streams[i].Entries = append(streams[i].Entries, Entry{Ts: l.Ts, Line: l.Body})
+		ss.add(l)
 		count++
 		return count < limit
 	})
 	if err != nil {
 		return nil, err
 	}
+	streams := ss.streams
 	sort.Slice(streams, func(i, j int) bool { return streams[i].Labels.String() < streams[j].Labels.String() })
 	return &Result{Type: TypeStreams, Streams: streams}, nil
+}
+
+// streamSet groups lines by their labels, in the order of their first line.
+type streamSet struct {
+	idx     map[string]int
+	streams []Stream
+}
+
+func (s *streamSet) add(l *Line) {
+	ls := labelsFromMap(l.Labels)
+	key := ls.String()
+	i, ok := s.idx[key]
+	if !ok {
+		if s.idx == nil {
+			s.idx = map[string]int{}
+		}
+		i = len(s.streams)
+		s.idx[key] = i
+		s.streams = append(s.streams, Stream{Labels: ls})
+	}
+	s.streams[i].Entries = append(s.streams[i].Entries, Entry{Ts: l.Ts, Line: l.Body})
 }
 
 // ---- metric queries ----

@@ -4,6 +4,35 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **A full disk no longer stops obsd:** below `OBSD_DISK_MIN_FREE_BYTES` (5 % of
+  the volume, at most 1 GiB) writes get 503 with `Retry-After`, while queries,
+  flushes and retention go on. Writes come back by themselves. New metrics:
+  `obsd_disk_free_bytes`, `obsd_disk_size_bytes`, `obsd_disk_min_free_bytes` and
+  `obsd_disk_low`.
+- **Valkey with a password and TLS:** `OBSD_REDIS_PASSWORD_FILE`,
+  `OBSD_REDIS_USERNAME` and `OBSD_REDIS_TLS`, with client certificates, and
+  `valkey.existingSecret` and `valkey.tls` in the Helm chart. The split and HA
+  suites run with them.
+- **Live tail** (`/loki/api/v1/tail`) for Grafana's Live button, in standalone
+  and split. `OBSD_TAIL_MAX_CONNECTIONS` limits the connections.
+- **Detected labels and fields** for Grafana's Logs Drilldown:
+  `detected_labels`, `detected_fields` and `detected_field/<name>/values` answer
+  as Loki 3.5 does, instead of with an empty list.
+- **Alerts on logs:** `OBSD_RULE_LOG_FILES` names rule files with LogQL metric
+  queries, evaluated locally or over `OBSD_RULE_QUERY_URL`
+  ([guide](docs/configuration.md#alerts-on-logs)).
+- The all-in-one example also alerts on failing flushes and a growing backlog,
+  and has a `Watchdog` alert for an external dead man's switch.
+
+### Fixed
+- **Alerts keep waiting over a restart.** The ruler started the `for:` time of
+  every alert again. It now reads the `ALERTS_FOR_STATE` series back, as
+  Prometheus does, with the local engine and with `OBSD_RULE_QUERY_URL`. This
+  needs a place to write the series: the `ingest` role, or `remote_write` for a
+  separate ruler; without one obsd warns at the start. Tuning:
+  `OBSD_RULE_FOR_GRACE`, `OBSD_RULE_OUTAGE_TOLERANCE`.
+
 ## [0.4.1] - 2026-12-25
 
 A security release: update if clients you do not fully trust can send OTLP data.

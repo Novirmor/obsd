@@ -52,3 +52,20 @@ func boolGauge(b bool) int64 {
 	}
 	return 0
 }
+
+// diskMetrics reports the volumes that hold data of this process.
+func (s *Server) diskMetrics(p *promText) {
+	spaces, low := s.Store.Disks()
+	free, size, least := map[string]int64{}, map[string]int64{}, map[string]int64{}
+	for _, d := range spaces {
+		free[d.Path], size[d.Path], least[d.Path] = int64(d.Free), int64(d.Size), int64(d.Min)
+	}
+	p.labelled("obsd_disk_free_bytes", "Free space of a volume with data of obsd.", "gauge", "path", free)
+	p.labelled("obsd_disk_size_bytes", "Size of a volume with data of obsd.", "gauge", "path", size)
+	p.labelled("obsd_disk_min_free_bytes", "Free space below which writes are refused.", "gauge", "path", least)
+	var refusing int64
+	if low {
+		refusing = 1
+	}
+	p.gauge("obsd_disk_low", "1 while writes are refused because a disk is almost full.", refusing)
+}

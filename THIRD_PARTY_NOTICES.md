@@ -91,6 +91,7 @@ Regenerate with `python tools/checknotices.py --write`; L1 checks the versions.
 | github.com/google/uuid | BSD-3-Clause | https://github.com/google/uuid/blob/v1.6.0/LICENSE |
 | github.com/googleapis/enterprise-certificate-proxy/client | Apache-2.0 | https://github.com/googleapis/enterprise-certificate-proxy/blob/v0.3.25/LICENSE |
 | github.com/googleapis/gax-go/v2 | BSD-3-Clause | https://github.com/googleapis/gax-go/blob/v2.27.0/v2/LICENSE |
+| github.com/gorilla/websocket | BSD-2-Clause | https://github.com/gorilla/websocket/blob/e064f32e3674/LICENSE |
 | github.com/grafana/loki/pkg/push | Apache-2.0 | https://github.com/grafana/loki/blob/f08fa0f5c48f/pkg/push/LICENSE |
 | github.com/grafana/regexp | BSD-3-Clause | https://github.com/grafana/regexp/blob/2a302228d4e4/LICENSE |
 | github.com/hashicorp/go-version | MPL-2.0 | https://github.com/hashicorp/go-version/blob/v1.9.0/LICENSE |

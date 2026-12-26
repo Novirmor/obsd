@@ -102,7 +102,7 @@ func checkSnappyLen(raw []byte, maxBytes int64) error {
 }
 
 // BacklogRetryAfter is the Retry-After (seconds) sent with a write refused
-// by store.ErrBacklog: long enough for a flush interval to pass.
+// by store.ErrBacklog or store.ErrDiskLow: long enough for a flush interval to pass.
 const BacklogRetryAfter = "5"
 
 func limited(err error) error { return fmt.Errorf("%w: %w", ErrLimited, err) }
