@@ -5,6 +5,8 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"os"
+	"reflect"
 	"strconv"
 	"testing"
 )
@@ -117,5 +119,40 @@ func TestLokiRangeQuery(t *testing.T) {
 				t.Run(c.query, func(t *testing.T) { c.check(t, h, true) })
 			}
 		})
+	})
+}
+
+// Answers recorded from Loki 3.5.0 for the same push. Loki returns the lists in
+// random order; the fixture and obsd sort them.
+func TestLokiDetected(t *testing.T) {
+	raw, err := os.ReadFile("testdata/loki/detected.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := decode[struct {
+		Push  json.RawMessage
+		Cases []struct {
+			Path     string
+			Params   map[string]string
+			Response any
+		}
+	}](t, raw)
+	h := backend(t)
+	request(t, h, "POST", "/loki/api/v1/push", "application/json", f.Push, 204)
+	hotAndLake(t, h, func(t *testing.T) {
+		for _, c := range f.Cases {
+			t.Run(c.Path+" "+c.Params["query"], func(t *testing.T) {
+				q := url.Values{}
+				for k, v := range c.Params {
+					q.Set(k, v)
+				}
+				got := decode[any](t, request(t, h, "GET", "/loki/api/v1/"+c.Path+"?"+q.Encode(), "", nil, 200))
+				if !reflect.DeepEqual(got, c.Response) {
+					g, _ := json.Marshal(got)
+					w, _ := json.Marshal(c.Response)
+					t.Errorf("got  %s\nwant %s", g, w)
+				}
+			})
+		}
 	})
 }

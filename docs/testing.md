@@ -60,7 +60,7 @@ Individual building-block tasks:
 | All in-process | `task test:all` | as above | All three in-process layers together (`unit` + `integration` + `py`) |
 | Smoke | `task test:smoke` | Go + cgo | Builds `obsd` and runs `examples/smoke.sh` against a temporary standalone instance (no Docker) |
 | Image smoke | `test/image-smoke.sh IMAGE` | Docker | Checks the version, the license files and `examples/smoke.sh` in a standalone container. `.github/workflows/image.yml` runs it on amd64 and arm64 when a pull request touches the image, and before a release tag publishes to GHCR |
-| Black-box e2e | `task test:e2e`, `test:e2e-split`, `test:e2e-redis`, `test:helm` | Docker | The containerized stacks, and the Helm chart on kind |
+| Black-box e2e | `task test:e2e`, `test:e2e-split`, `test:e2e-redis`, `test:e2e-disk`, `test:helm` | Docker | The containerized stacks, a full volume, and the Helm chart on kind |
 | Perf smoke | `task test:perf-smoke` | Go + cgo | Compiles and runs the hot-path Go benchmarks with fixed iterations, so they cannot bit-rot |
 | Reports | `task perf:report RUN=bench/... [PROFILE=full\|short]` | `typst` for PDF | Renders `report.md` and `report.pdf` from a completed L4 or L5 run |
 | Complexity | `task complexity` | `golangci-lint`, `ruff` | Checks cyclomatic and cognitive complexity (`gocyclo`, `gocognit <= 30`; `ruff C901 <= 15`) |
@@ -83,8 +83,9 @@ task vet               # go vet over the production build (duckdb_arrow)
 task test:all          # store consistency, catalogs, OTLP, LogQL, PromQL differential, HTTP end to end, Python
 task test:e2e          # black-box tests against the containerized stack (builds the image)
 task test:e2e-split    # the same for split roles over Postgres and S3, with hot reads and the Valkey cache
-task test:e2e-redis-secure   # the same with TLS and tokens; test:e2e-ha-secure adds admin listeners
+task test:e2e-redis-secure   # the same with TLS and tokens, also to Valkey; test:e2e-ha-secure adds admin listeners
 task test:e2e-redis    # ingester + querier + real Valkey (Redis-compatible): unflushed reads, cache hits, late-write invalidation
+task test:e2e-disk     # a small volume fills up: no acknowledged log line is lost, writes come back by themselves
 task test:prometheus   # one-off: fetch the reference Prometheus into bin/
 task test:correctness  # upstream Jaeger/Loki/OTLP cases + the full PromQL suite (with native histograms)
 ```

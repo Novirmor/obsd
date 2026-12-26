@@ -196,7 +196,7 @@ func (o *OTLP) handle(fn otlpFn) http.HandlerFunc {
 				w.Header().Set("Retry-After", "1")
 			case errors.Is(err, store.ErrRequestTooLarge):
 				code = http.StatusRequestEntityTooLarge
-			case errors.Is(err, store.ErrBacklog):
+			case errors.Is(err, store.ErrBacklog), errors.Is(err, store.ErrDiskLow):
 				w.Header().Set("Retry-After", BacklogRetryAfter)
 			case errors.Is(err, ErrPeerUncertain):
 				w.Header().Set("Retry-After", "1")

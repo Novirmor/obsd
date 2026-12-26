@@ -15,7 +15,7 @@ and a short Markdown/PDF report.
    `obs-e2e` containers.
 2. **Run** `task test:l4 NAME=<round>`, or only the suites
    [`verify`](../verify/SKILL.md) named (`task test:e2e`,
-   `task test:e2e-split`, `task test:e2e-redis`, `task test:e2e-ha`, `task test:helm`, `task test:correctness`).
+   `task test:e2e-split`, `task test:e2e-redis`, `task test:e2e-ha`, `task test:e2e-disk`, `task test:helm`, `task test:correctness`).
    It fetches `bin/prometheus` when it is missing. Done when the task has
    exited.
 3. **Read** `bench/l4/<round>/results.tsv`. For each `FAIL` row, rerun that

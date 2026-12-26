@@ -61,9 +61,12 @@ func (s *Store) Compact(ctx context.Context, now time.Time) error {
 	s.lakeFilesMu.Lock()
 	defer s.lakeFilesMu.Unlock()
 	c := s.cfg.Compact
-	steps := []sqlb.SQL{
-		sqlb.Fmt("CALL ducklake_merge_adjacent_files('lake')"),
-		sqlb.Fmt("CALL ducklake_rewrite_data_files('lake')"),
+	var steps []sqlb.SQL
+	// Merging writes new files before the old ones can go, so an almost full
+	// disk only gets the steps that free space.
+	if !s.disk.low.Load() {
+		steps = append(steps, sqlb.Fmt("CALL ducklake_merge_adjacent_files('lake')"),
+			sqlb.Fmt("CALL ducklake_rewrite_data_files('lake')"))
 	}
 	if c.SnapshotMaxAge > 0 {
 		steps = append(steps, sqlb.Fmt("CALL ducklake_expire_snapshots('lake', older_than => TIMESTAMPTZ %s)",

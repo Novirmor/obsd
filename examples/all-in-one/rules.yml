@@ -18,3 +18,40 @@ groups:
           severity: warning
         annotations:
           summary: no obsd backup for more than 26 hours
+      - alert: ObsdFlushFailing
+        expr: increase(obsd_flush_errors_total[10m]) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: obsd cannot write to the lake; data stays in memory and in the WAL
+      - alert: ObsdBacklogGrowing # also keeps the WAL growing
+        expr: obsd_hot_backlog_bytes / (obsd_hot_backlog_max_bytes > 0) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "obsd: {{ $value | humanizePercentage }} of the write backlog is used; at 100 % writes are refused"
+      - alert: ObsdDiskFillingUp
+        expr: obsd_disk_free_bytes / (obsd_disk_size_bytes > 0) < 0.15
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "obsd: {{ $value | humanizePercentage }} of {{ $labels.path }} is free; close to 0 writes are refused"
+      - alert: ObsdDiskFull
+        expr: obsd_disk_low > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: obsd refuses writes because a disk is almost full
+      # Always firing. Send it to a service outside this machine that raises an
+      # alarm when it stops arriving (a dead man's switch), for example
+      # healthchecks.io: nothing here can report that obsd itself is down.
+      - alert: Watchdog
+        expr: vector(1)
+        labels:
+          severity: none
+        annotations:
+          summary: obsd evaluates rules and Alertmanager delivers them

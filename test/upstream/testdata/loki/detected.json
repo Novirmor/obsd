@@ -1,0 +1,593 @@
+{
+ "push": {
+  "streams": [
+   {
+    "stream": {
+     "service_name": "shop",
+     "env": "prod",
+     "pod": "17",
+     "shard": "17"
+    },
+    "values": [
+     [
+      "1766660000000000000",
+      "{\"level\":\"info\",\"msg\":\"ok\",\"status\":200,\"took\":\"12ms\",\"size\":\"10KB\",\"ratio\":0.5,\"user\":{\"id\":7,\"name\":\"ann\"},\"ok\":true}",
+      {
+       "trace_id": "abc"
+      }
+     ],
+     [
+      "1766660001000000000",
+      "{\"level\":\"error\",\"msg\":\"bad\",\"status\":500,\"took\":\"1.5s\",\"size\":\"2MB\",\"ratio\":1.5,\"user\":{\"id\":8,\"name\":\"bob\"},\"ok\":false}",
+      {
+       "trace_id": "def"
+      }
+     ]
+    ]
+   },
+   {
+    "stream": {
+     "service_name": "web",
+     "env": "prod",
+     "request": "8f14e45f-ceea-467f-9b1c-2f6e3f0a1b2c"
+    },
+    "values": [
+     [
+      "1766660002000000000",
+      "level=warn status=404 path=\"/a b\" took=3ms k-y=2 none="
+     ],
+     [
+      "1766660003000000000",
+      "level=info status=200 path=/ took=4ms"
+     ]
+    ]
+   },
+   {
+    "stream": {
+     "service_name": "plain"
+    },
+    "values": [
+     [
+      "1766660004000000000",
+      "just some text"
+     ],
+     [
+      "1766660005000000000",
+      "more text here"
+     ],
+     [
+      "1766660006000000000",
+      "broken { a=5"
+     ]
+    ]
+   },
+   {
+    "stream": {
+     "service_name": "clash",
+     "level": "stream"
+    },
+    "values": [
+     [
+      "1766660007000000000",
+      "{\"level\":\"body\",\"list\":{\"b-c\":[1,2]},\"none\":null,\"x.y\":\"1h\"}"
+     ]
+    ]
+   }
+  ]
+ },
+ "cases": [
+  {
+   "path": "detected_labels",
+   "params": {
+    "start": "1766659999000000000",
+    "end": "1766660060000000000"
+   },
+   "response": {
+    "detectedLabels": [
+     {
+      "label": "env",
+      "cardinality": 1
+     },
+     {
+      "label": "level",
+      "cardinality": 1
+     },
+     {
+      "label": "pod",
+      "cardinality": 1
+     },
+     {
+      "label": "service_name",
+      "cardinality": 4
+     }
+    ]
+   }
+  },
+  {
+   "path": "detected_labels",
+   "params": {
+    "query": "{service_name=\"shop\"}",
+    "start": "1766659999000000000",
+    "end": "1766660060000000000"
+   },
+   "response": {
+    "detectedLabels": [
+     {
+      "label": "env",
+      "cardinality": 1
+     },
+     {
+      "label": "pod",
+      "cardinality": 1
+     },
+     {
+      "label": "service_name",
+      "cardinality": 1
+     }
+    ]
+   }
+  },
+  {
+   "path": "detected_fields",
+   "params": {
+    "query": "{service_name=\"shop\"}",
+    "start": "1766659999000000000",
+    "end": "1766660060000000000"
+   },
+   "response": {
+    "fields": [
+     {
+      "label": "detected_level",
+      "type": "string",
+      "cardinality": 2,
+      "parsers": null
+     },
+     {
+      "label": "level",
+      "type": "string",
+      "cardinality": 2,
+      "parsers": [
+       "json"
+      ],
+      "jsonPath": [
+       "level"
+      ]
+     },
+     {
+      "label": "msg",
+      "type": "string",
+      "cardinality": 2,
+      "parsers": [
+       "json"
+      ],
+      "jsonPath": [
+       "msg"
+      ]
+     },
+     {
+      "label": "ok",
+      "type": "boolean",
+      "cardinality": 2,
+      "parsers": [
+       "json"
+      ],
+      "jsonPath": [
+       "ok"
+      ]
+     },
+     {
+      "label": "ratio",
+      "type": "float",
+      "cardinality": 2,
+      "parsers": [
+       "json"
+      ],
+      "jsonPath": [
+       "ratio"
+      ]
+     },
+     {
+      "label": "size",
+      "type": "bytes",
+      "cardinality": 2,
+      "parsers": [
+       "json"
+      ],
+      "jsonPath": [
+       "size"
+      ]
+     },
+     {
+      "label": "status",
+      "type": "int",
+      "cardinality": 2,
+      "parsers": [
+       "json"
+      ],
+      "jsonPath": [
+       "status"
+      ]
+     },
+     {
+      "label": "took",
+      "type": "duration",
+      "cardinality": 2,
+      "parsers": [
+       "json"
+      ],
+      "jsonPath": [
+       "took"
+      ]
+     },
+     {
+      "label": "trace_id",
+      "type": "string",
+      "cardinality": 2,
+      "parsers": null
+     },
+     {
+      "label": "user_id",
+      "type": "int",
+      "cardinality": 2,
+      "parsers": [
+       "json"
+      ],
+      "jsonPath": [
+       "user",
+       "id"
+      ]
+     },
+     {
+      "label": "user_name",
+      "type": "string",
+      "cardinality": 2,
+      "parsers": [
+       "json"
+      ],
+      "jsonPath": [
+       "user",
+       "name"
+      ]
+     }
+    ],
+    "limit": 1000
+   }
+  },
+  {
+   "path": "detected_fields",
+   "params": {
+    "query": "{service_name=\"web\"}",
+    "start": "1766659999000000000",
+    "end": "1766660060000000000"
+   },
+   "response": {
+    "fields": [
+     {
+      "label": "detected_level",
+      "type": "string",
+      "cardinality": 2,
+      "parsers": null
+     },
+     {
+      "label": "k_y",
+      "type": "int",
+      "cardinality": 1,
+      "parsers": [
+       "logfmt"
+      ]
+     },
+     {
+      "label": "level",
+      "type": "string",
+      "cardinality": 2,
+      "parsers": [
+       "logfmt"
+      ]
+     },
+     {
+      "label": "path",
+      "type": "string",
+      "cardinality": 2,
+      "parsers": [
+       "logfmt"
+      ]
+     },
+     {
+      "label": "status",
+      "type": "int",
+      "cardinality": 2,
+      "parsers": [
+       "logfmt"
+      ]
+     },
+     {
+      "label": "took",
+      "type": "duration",
+      "cardinality": 2,
+      "parsers": [
+       "logfmt"
+      ]
+     }
+    ],
+    "limit": 1000
+   }
+  },
+  {
+   "path": "detected_fields",
+   "params": {
+    "query": "{service_name=\"plain\"}",
+    "start": "1766659999000000000",
+    "end": "1766660060000000000"
+   },
+   "response": {
+    "fields": [
+     {
+      "label": "a",
+      "type": "int",
+      "cardinality": 1,
+      "parsers": [
+       "logfmt"
+      ]
+     },
+     {
+      "label": "detected_level",
+      "type": "string",
+      "cardinality": 1,
+      "parsers": null
+     }
+    ],
+    "limit": 1000
+   }
+  },
+  {
+   "path": "detected_fields",
+   "params": {
+    "query": "{service_name=\"clash\"}",
+    "start": "1766659999000000000",
+    "end": "1766660060000000000"
+   },
+   "response": {
+    "fields": [
+     {
+      "label": "detected_level",
+      "type": "string",
+      "cardinality": 1,
+      "parsers": null
+     },
+     {
+      "label": "level_extracted",
+      "type": "string",
+      "cardinality": 1,
+      "parsers": [
+       "json"
+      ],
+      "jsonPath": [
+       "level"
+      ]
+     },
+     {
+      "label": "x_y",
+      "type": "duration",
+      "cardinality": 1,
+      "parsers": [
+       "json"
+      ],
+      "jsonPath": [
+       "x.y"
+      ]
+     }
+    ],
+    "limit": 1000
+   }
+  },
+  {
+   "path": "detected_fields",
+   "params": {
+    "query": "{service_name=\"shop\"} | json | status = 500",
+    "start": "1766659999000000000",
+    "end": "1766660060000000000"
+   },
+   "response": {
+    "fields": [
+     {
+      "label": "detected_level",
+      "type": "string",
+      "cardinality": 1,
+      "parsers": null
+     },
+     {
+      "label": "level",
+      "type": "string",
+      "cardinality": 1,
+      "parsers": [
+       "json"
+      ],
+      "jsonPath": [
+       "level"
+      ]
+     },
+     {
+      "label": "msg",
+      "type": "string",
+      "cardinality": 1,
+      "parsers": [
+       "json"
+      ],
+      "jsonPath": [
+       "msg"
+      ]
+     },
+     {
+      "label": "ok",
+      "type": "boolean",
+      "cardinality": 1,
+      "parsers": [
+       "json"
+      ],
+      "jsonPath": [
+       "ok"
+      ]
+     },
+     {
+      "label": "ratio",
+      "type": "float",
+      "cardinality": 1,
+      "parsers": [
+       "json"
+      ],
+      "jsonPath": [
+       "ratio"
+      ]
+     },
+     {
+      "label": "size",
+      "type": "bytes",
+      "cardinality": 1,
+      "parsers": [
+       "json"
+      ],
+      "jsonPath": [
+       "size"
+      ]
+     },
+     {
+      "label": "status",
+      "type": "int",
+      "cardinality": 1,
+      "parsers": [
+       "json"
+      ],
+      "jsonPath": [
+       "status"
+      ]
+     },
+     {
+      "label": "took",
+      "type": "duration",
+      "cardinality": 1,
+      "parsers": [
+       "json"
+      ],
+      "jsonPath": [
+       "took"
+      ]
+     },
+     {
+      "label": "trace_id",
+      "type": "string",
+      "cardinality": 1,
+      "parsers": null
+     },
+     {
+      "label": "user_id",
+      "type": "int",
+      "cardinality": 1,
+      "parsers": [
+       "json"
+      ],
+      "jsonPath": [
+       "user",
+       "id"
+      ]
+     },
+     {
+      "label": "user_name",
+      "type": "string",
+      "cardinality": 1,
+      "parsers": [
+       "json"
+      ],
+      "jsonPath": [
+       "user",
+       "name"
+      ]
+     }
+    ],
+    "limit": 1000
+   }
+  },
+  {
+   "path": "detected_fields",
+   "params": {
+    "query": "{service_name=\"web\"} | logfmt | status = 404",
+    "start": "1766659999000000000",
+    "end": "1766660060000000000"
+   },
+   "response": {
+    "fields": [
+     {
+      "label": "detected_level",
+      "type": "string",
+      "cardinality": 1,
+      "parsers": null
+     },
+     {
+      "label": "k_y",
+      "type": "int",
+      "cardinality": 1,
+      "parsers": [
+       "logfmt"
+      ]
+     },
+     {
+      "label": "level",
+      "type": "string",
+      "cardinality": 1,
+      "parsers": [
+       "logfmt"
+      ]
+     },
+     {
+      "label": "path",
+      "type": "string",
+      "cardinality": 1,
+      "parsers": [
+       "logfmt"
+      ]
+     },
+     {
+      "label": "status",
+      "type": "int",
+      "cardinality": 1,
+      "parsers": [
+       "logfmt"
+      ]
+     },
+     {
+      "label": "took",
+      "type": "duration",
+      "cardinality": 1,
+      "parsers": [
+       "logfmt"
+      ]
+     }
+    ],
+    "limit": 1000
+   }
+  },
+  {
+   "path": "detected_field/status/values",
+   "params": {
+    "query": "{service_name=\"shop\"}",
+    "start": "1766659999000000000",
+    "end": "1766660060000000000"
+   },
+   "response": {
+    "limit": 1000,
+    "values": [
+     "200",
+     "500"
+    ]
+   }
+  },
+  {
+   "path": "detected_field/nope/values",
+   "params": {
+    "query": "{service_name=\"shop\"}",
+    "start": "1766659999000000000",
+    "end": "1766660060000000000"
+   },
+   "response": {}
+  }
+ ]
+}

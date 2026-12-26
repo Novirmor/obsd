@@ -1,4 +1,4 @@
-# Overlay for the --secure variant: TLS and tokens on both
+# Overlay for the --secure variant: TLS and tokens, also to Valkey, on both
 # nodes. Every route stays on the main port.
 x-secure: &secure
   OBSD_TLS_CERT_FILE: /secure/tls.crt
@@ -7,8 +7,26 @@ x-secure: &secure
   OBSD_READ_TOKEN_FILE: /secure/read
   OBSD_WRITE_TOKEN_FILE: /secure/write
   OBSD_ADMIN_TOKEN_FILE: /secure/admin
+  OBSD_REDIS_PASSWORD_FILE: /secure/valkey
+  OBSD_REDIS_TLS: "on"
+  OBSD_REDIS_TLS_CA_FILE: /secure/tls.crt
+  OBSD_REDIS_TLS_CERT_FILE: /secure/tls.crt
+  OBSD_REDIS_TLS_KEY_FILE: /secure/tls.key
 
 services:
+  redis:
+    # Valkey by default asks for a client certificate as well. --tls-auth-clients
+    # stays on, so the nodes present theirs.
+    command:
+      - sh
+      - -c
+      - >-
+        exec valkey-server --maxmemory 64mb --maxmemory-policy volatile-lru --save "" --appendonly no
+        --port 0 --tls-port 6379 --tls-cert-file /secure/tls.crt --tls-key-file /secure/tls.key
+        --tls-ca-cert-file /secure/tls.crt --requirepass "$$(cat /secure/valkey)"
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli --tls --cacert /secure/tls.crt --cert /secure/tls.crt --key /secure/tls.key --no-auth-warning -a \"$$(cat /secure/valkey)\" ping | grep -q PONG"]
+    volumes: ["${OBS_E2E_SECURE_DIR:?set the directory of certificates and tokens}:/secure:ro"]
   ingester:
     environment: *secure
     volumes: ["${OBS_E2E_SECURE_DIR:?set the directory of certificates and tokens}:/secure:ro"]

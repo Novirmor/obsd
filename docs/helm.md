@@ -74,7 +74,17 @@ querier: {replicas: 2}
   durable as Valkey: run it with `appendonly yes` and `appendfsync always`.
 - **Before scaling down to one ingester**, set `ingester.walBackend: redis`,
   so that the log stays in Valkey.
-- **Valkey has no password or TLS** in obsd. Keep it on a private network.
+- **Valkey with a password and TLS:** put the password in a Secret and name it.
+  With `privateCA`, the Secret also holds the CA of the server as `ca.crt`.
+  Valkey asks for a client certificate as well unless it runs with
+  `tls-auth-clients no`; to present one, mount it with `extraVolumes` and set
+  `OBSD_REDIS_TLS_CERT_FILE` and `OBSD_REDIS_TLS_KEY_FILE` in `extraEnv`.
+
+  ```yaml
+  valkey: {address: "valkey:6379", existingSecret: obsd-valkey, tls: true, privateCA: true}
+  ```
+
+  Without them, keep Valkey on a private network.
 
 ## TLS and tokens
 

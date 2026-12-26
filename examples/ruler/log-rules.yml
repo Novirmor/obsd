@@ -1,0 +1,14 @@
+# Alerts on log lines: the expressions are LogQL, as in Loki's rule files.
+# obsd reads this file through OBSD_RULE_LOG_FILES, not through rule_files.
+groups:
+  - name: logs
+    interval: 15s
+    rules:
+      - alert: ServiceErrorLines
+        expr: |
+          sum by (service_name) (count_over_time({service_name=~".+"} |~ "(?i)\\b(error|panic|fatal)\\b" [5m])) > 10
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service_name }}: {{ $value }} error lines in 5 minutes"

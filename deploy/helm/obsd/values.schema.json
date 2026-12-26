@@ -46,7 +46,14 @@
     "valkey": {
       "type": "object",
       "additionalProperties": false,
-      "properties": {"address": {"type": "string"}, "walAddress": {"type": "string"}}
+      "properties": {
+        "address": {"type": "string"},
+        "walAddress": {"type": "string"},
+        "existingSecret": {"type": "string"},
+        "username": {"type": "string"},
+        "tls": {"type": "boolean"},
+        "privateCA": {"type": "boolean"}
+      }
     },
     "tls": {
       "type": "object",

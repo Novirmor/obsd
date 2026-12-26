@@ -116,6 +116,7 @@ type Store struct {
 	histSync       *redisHistSync
 	signals        map[string]*signalBuf
 	closed         atomic.Bool
+	disk           *diskGuard
 	admission      sync.RWMutex // Close waits for all accepted requests to be acknowledged
 
 	// hotMax is the generation size that triggers a flush, per signal:
@@ -280,6 +281,9 @@ func Open(ctx context.Context, cfg *config.Config, log *slog.Logger, opts ...Opt
 	if err := s.openSignalBuffers(ctx); err != nil {
 		return nil, err
 	}
+	if s.disk, err = newDiskGuard(s.cfg, s.walOpts.dir); err != nil { // the directories exist now
+		return nil, err
+	}
 	if s.walOpts.dir != "" {
 		if err := s.recoverWAL(ctx); err != nil {
 			return nil, err
@@ -287,6 +291,7 @@ func Open(ctx context.Context, cfg *config.Config, log *slog.Logger, opts ...Opt
 	}
 	s.startSignalLoops()
 	s.gcReq, s.gcStop, s.gcDone = make(chan struct{}, 1), make(chan struct{}), make(chan struct{})
+	s.startDiskGuard(s.gcStop)
 	go s.gcLoop() //nolint:gosec // G118: runs until Close, not until Open returns
 	return s, nil
 }
