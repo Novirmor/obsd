@@ -167,7 +167,7 @@ tasks:
       - defer: { task: e2e-down }
       - task: ':dev:image'
       - "{{.COMPOSE}} --profile large -p obs-e2e-large up -d --wait rustfs postgres obsd-ingest obsd-query obsd-compact"
-      - go test -count=1 -v -timeout 10m -run TestSplitRoles ./test/e2e
+      - go test -count=1 -v -timeout 10m -run "^TestSplit(Roles|LiveTail)$" ./test/e2e
 
   e2e-redis:
     desc: Build the image and test split hot reads and cache invalidation (ingester + querier + Valkey (Redis-compatible))

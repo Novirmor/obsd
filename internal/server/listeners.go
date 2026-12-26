@@ -26,8 +26,10 @@ func (s *Server) otlpGRPC(otlp *ingest.OTLP) *grpc.Server {
 	return gs
 }
 
-// stopServers lets running HTTP requests finish until ctx ends.
+// stopServers ends live tails and lets running HTTP requests finish until ctx
+// ends.
 func (s *Server) stopServers(ctx context.Context, servers []*http.Server) {
+	s.StopTails() // Shutdown does not know these connections
 	for _, srv := range servers {
 		if err := srv.Shutdown(ctx); err != nil {
 			s.log.Warn("requests cut off at shutdown", "addr", srv.Addr, "err", err)
@@ -47,3 +49,6 @@ func (s *Server) grpcRecoverer(ctx context.Context, req any, info *grpc.UnarySer
 	}()
 	return h(ctx, req)
 }
+
+// StopTails ends the live tail connections, as a shutdown does.
+func (s *Server) StopTails() { s.tails.Close() }

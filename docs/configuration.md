@@ -265,6 +265,7 @@ time. The Docker images already contain them.
 | `obsd_late_marks_pending` | series whose late-write marks wait for Redis (split mode) |
 | `obsd_promql_results_cache_total` | range queries by results-cache outcome |
 | `obsd_query_active`, `obsd_query_cancelled_total` | queries holding a slot, and queries cancelled by the deadline or a disconnect |
+| `obsd_tail_connections` | open live tail connections |
 | `obsd_query_hot_only_reads_total` | query relations built from hot data alone |
 | `obsd_hot_read_retries_total`, `obsd_hot_read_partial_total` | remote hot-read retries during orphan takeover, and queries that fell back to partial hot results |
 | `obsd_cluster_ingesters` | ingester registrations observed in Valkey by state (`active`, `draining`, `orphaned`) |

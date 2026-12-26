@@ -20,6 +20,7 @@ type API struct {
 	Engine  *logql.Engine
 	Ingest  *ingest.Service
 	Version string
+	Tails   *Tails
 }
 
 type resp struct {
@@ -73,12 +74,9 @@ func (a *API) RegisterRead(mux *http.ServeMux, wrap func(http.Handler) http.Hand
 	h("/loki/api/v1/index/stats", a.stats)
 	h("/loki/api/v1/index/volume", a.volume)
 	h("/loki/api/v1/index/volume_range", a.volume)
-	h("/loki/api/v1/detected_labels", func(w http.ResponseWriter, r *http.Request) {
-		apiutil.WriteJSON(w, 200, map[string]any{"detectedLabels": []any{}})
-	})
-	h("/loki/api/v1/detected_fields", func(w http.ResponseWriter, r *http.Request) {
-		apiutil.WriteJSON(w, 200, map[string]any{"fields": []any{}, "limit": 1000})
-	})
+	h("/loki/api/v1/detected_labels", a.detectedLabels)
+	h("/loki/api/v1/detected_fields", a.detectedFields)
+	h("/loki/api/v1/detected_field/{name}/values", a.detectedFieldValues)
 	h("/loki/api/v1/patterns", func(w http.ResponseWriter, r *http.Request) { ok(w, []any{}) })
 	h("/loki/api/v1/format_query", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := logql.Parse(r.FormValue("query")); err != nil {
@@ -211,6 +209,14 @@ type series struct {
 	Values [][]any           `json:"values,omitempty"`
 }
 
+func encodeStream(s logql.Stream) stream {
+	vals := make([][2]string, len(s.Entries))
+	for i, e := range s.Entries {
+		vals[i] = [2]string{strconv.FormatInt(e.Ts, 10), e.Line}
+	}
+	return stream{Stream: s.Labels.Map(), Values: vals}
+}
+
 func point(p promql.Point) []any {
 	return []any{apiutil.TimeSeconds(p.T), apiutil.FormatFloat(p.V)}
 }
@@ -227,12 +233,8 @@ func encode(res *logql.Result) map[string]any {
 		ss := make([]stream, 0, len(res.Streams))
 		total := 0
 		for _, s := range res.Streams {
-			vals := make([][2]string, len(s.Entries))
-			for i, e := range s.Entries {
-				vals[i] = [2]string{strconv.FormatInt(e.Ts, 10), e.Line}
-			}
-			total += len(vals)
-			ss = append(ss, stream{Stream: s.Labels.Map(), Values: vals})
+			total += len(s.Entries)
+			ss = append(ss, encodeStream(s))
 		}
 		stats["summary"].(map[string]any)["totalEntriesReturned"] = total
 		out["result"] = ss

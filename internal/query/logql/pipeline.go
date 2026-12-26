@@ -16,6 +16,7 @@ type Line struct {
 	Body   string
 	Labels map[string]string // stream labels + structured metadata + parsed labels
 	Value  float64           // unwrapped value
+	stream map[string]bool   // names of the stream labels, with evaluator.markStream
 }
 
 type stageFn func(l *Line) bool
