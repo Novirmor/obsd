@@ -1,10 +1,21 @@
 # Roadmap
 
-obsd is **0.x experimental software** (`v0.4.1`, 2026-12-25). The documented
+obsd is **0.x experimental software** (`v0.5.0`, 2026-12-26). The documented
 contracts (lake schema, WAL layout, HTTP API surface) may still change between
 minor versions, and there is no support commitment.
 
-## Current release (`v0.4.1`)
+## Current release (`v0.5.0`): safer to rely on
+
+Plan and acceptance criteria: [v0.5.0-plan.md](v0.5.0-plan.md).
+
+- **Code and supply-chain checks:** Semgrep, correctness linters and a workflow
+  audit in the gate, a weekly vulnerability scan, signed images with an SBOM
+  (since `v0.4.1`).
+- **Alerts:** state that survives a restart, and alerts on logs.
+- **Logs in Grafana:** live tail, detected labels and fields.
+- **Operation:** protection against a full disk, Valkey with a password and TLS.
+
+## Previous release (`v0.4.1`, 2026-12-25)
 
 `v0.4.1` is a security release of `v0.4.0`: a crafted OTLP request could stop
 obsd ([changelog](../CHANGELOG.md)). `v0.4.0` brought the following.
@@ -65,15 +76,9 @@ the first three: [v0.4.0-plan.md](v0.4.0-plan.md).
   `query` scaling, local WAL crash recovery, write backpressure, and L1–L5
   verification.
 
-## Next (`v0.5.0`): safer to rely on
+## Next
 
-In progress; details and acceptance criteria: [v0.5.0-plan.md](v0.5.0-plan.md).
-
-- **Code and supply-chain checks:** Semgrep, correctness linters and a workflow
-  audit in the gate, a weekly vulnerability scan, signed images with an SBOM.
-- **Alerts:** state that survives a restart, and alerts on logs.
-- **Logs in Grafana:** live tail, detected labels and fields.
-- **Operation:** protection against a full disk, Valkey with a password and TLS.
+The scope of the next release is not decided yet.
 
 ## Not planned right now
 
