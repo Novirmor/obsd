@@ -57,6 +57,7 @@ tasks:
         run_suite "test:e2e-redis-secure" task test:e2e-redis-secure
         run_suite "test:e2e-ha" task test:e2e-ha
         run_suite "test:e2e-ha-secure" task test:e2e-ha-secure
+        run_suite "test:e2e-disk" task test:e2e-disk
         run_suite "test:helm" task test:helm
         if [ ! -x bin/prometheus ]; then task test:prometheus; fi
         run_suite "test:correctness" task test:correctness
@@ -86,7 +87,7 @@ tasks:
   unit:
     desc: "Unit layer: packages without store/Docker (fast feedback)"
     cmds:
-      - go test -tags duckdb_arrow ./internal/model/ ./internal/limits/ ./internal/config/ ./internal/access/ ./internal/adminport/ ./internal/envvar/ ./internal/sqlb/ ./internal/api/... ./cmd/obsd/ ./cmd/obsbench/ ./test/taskfile/
+      - go test -tags duckdb_arrow ./internal/model/ ./internal/limits/ ./internal/config/ ./internal/access/ ./internal/adminport/ ./internal/envvar/ ./internal/valkey/ ./internal/sqlb/ ./internal/api/... ./cmd/obsd/ ./cmd/obsbench/ ./test/taskfile/
 
   integration:
     desc: "Integration layer: in-process DuckDB suites (store, engines, server, upstream)"
@@ -175,7 +176,7 @@ tasks:
       - uv run --no-project python test/e2e/split_redis.py
 
   e2e-redis-secure:
-    desc: Build the image and run the split Redis suite with TLS and tokens
+    desc: Build the image and run the split Redis suite with TLS and tokens, also to Valkey
     cmds:
       - uv run --no-project python test/e2e/split_redis.py --secure
 
@@ -185,9 +186,14 @@ tasks:
       - uv run --no-project python test/e2e/split_ha.py
 
   e2e-ha-secure:
-    desc: Build the image and run the HA chaos test with TLS and tokens and admin listeners
+    desc: Build the image and run the HA chaos test with TLS and tokens, also to Valkey, and admin listeners
     cmds:
       - uv run --no-project python test/e2e/split_ha.py --secure
+
+  e2e-disk:
+    desc: Build the image and fill a small volume; no acknowledged log line may be lost and writes must come back
+    cmds:
+      - uv run --no-project python test/e2e/disk_full.py
 
   helm:
     desc: Build the image and install the Helm chart in both modes on a throwaway kind cluster

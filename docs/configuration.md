@@ -256,6 +256,8 @@ time. The Docker images already contain them.
 | `obsd_ingest_appender_flushes_total` | appender flushes that made buffered rows visible, per signal |
 | `obsd_hot_bytes` | bytes buffered in memory, per signal |
 | `obsd_hot_backlog_bytes`, `obsd_hot_backlog_max_bytes` | rotated data waiting for a lake commit, and the limit past which writes get 503 |
+| `obsd_disk_free_bytes`, `obsd_disk_size_bytes`, `obsd_disk_min_free_bytes` | free space, size and write limit of each volume with data of this process, by `path` |
+| `obsd_disk_low` | 1 while writes are refused because a volume is almost full |
 | `obsd_hot_buffer_failed` | 1 once a hot buffer refuses writes until restart |
 | `obsd_flushes_total`, `obsd_flush_errors_total`, `obsd_flush_conflicts_total` | lake flushes, failed flushes, and commit conflicts retried in place |
 | `obsd_backup_last_success_timestamp_seconds`, `obsd_backups_total`, `obsd_backup_errors_total` | time of the newest complete [backup](backup.md) (0: none), backups completed and failed; only with `OBSD_BACKUP_DIR` |

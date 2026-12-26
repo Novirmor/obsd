@@ -1,10 +1,10 @@
-"""Certificates and tokens for the --secure variants of the e2e suites."""
+"""Certificates, tokens and the Valkey password for the --secure variants of the e2e suites."""
 
 import pathlib
 import secrets
 import subprocess
 
-HOSTS = ("localhost", "ingester", "ingester-1", "ingester-2", "ingester-3")
+HOSTS = ("localhost", "redis", "valkey", "ingester", "ingester-1", "ingester-2", "ingester-3")
 
 
 def write_files(directory: pathlib.Path) -> None:
@@ -21,7 +21,7 @@ def write_files(directory: pathlib.Path) -> None:
         check=True,
         capture_output=True,
     )
-    for name in ("read", "write", "admin"):
+    for name in ("read", "write", "admin", "valkey"):
         (directory / name).write_text(secrets.token_hex(24) + "\n")
     directory.chmod(0o755)
     for f in directory.iterdir():

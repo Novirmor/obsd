@@ -32,6 +32,20 @@ groups:
           severity: warning
         annotations:
           summary: "obsd: {{ $value | humanizePercentage }} of the write backlog is used; at 100 % writes are refused"
+      - alert: ObsdDiskFillingUp
+        expr: obsd_disk_free_bytes / (obsd_disk_size_bytes > 0) < 0.15
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "obsd: {{ $value | humanizePercentage }} of {{ $labels.path }} is free; close to 0 writes are refused"
+      - alert: ObsdDiskFull
+        expr: obsd_disk_low > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: obsd refuses writes because a disk is almost full
       # Always firing. Send it to a service outside this machine that raises an
       # alarm when it stops arriving (a dead man's switch), for example
       # healthchecks.io: nothing here can report that obsd itself is down.

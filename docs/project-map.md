@@ -50,7 +50,7 @@ presets, roles and tenants.
 | Security (`taskfiles/security.yml`) | `security` (`security:all`), `security:secrets` (`gitleaks`), `security:vuln` (`govulncheck`), `security:semgrep` (Semgrep Community rules), `security:trivy`, `security:trivy-image` |
 | 5-level test suite | `test:l1` (pre-commit), `test:l2` (pre-push), `test:l3` (CI), `test:l4` (dev/Docker + short report), `test:l5` (VPS + full report) |
 | Local stacks (`taskfiles/dev.yml`) | `dev:up`/`dev:down`, `dev:standalone-up`/`dev:standalone-down`, `dev:split-up`/`dev:split-down`, `dev:compare-up`/`dev:compare-down`, `dev:demo-large` |
-| Conformance and e2e (`taskfiles/test.yml`) | `test:e2e`, `test:e2e-split`, `test:e2e-redis`, `test:e2e-ha`, their `-secure` variants, `test:helm`, `test:correctness`, `test:compliance-nh` |
+| Conformance and e2e (`taskfiles/test.yml`) | `test:e2e`, `test:e2e-split`, `test:e2e-redis`, `test:e2e-ha`, their `-secure` variants, `test:e2e-disk`, `test:helm`, `test:correctness`, `test:compliance-nh` |
 | Performance (`taskfiles/perf.yml`) | `perf:micro`, `perf:micro-ab`, `perf:stack-up`/`perf:stack`/`perf:stack-down`, `perf:ab`, `perf:compare`, `perf:paired`, `perf:report`, `perf:profile*`, `perf:flame`, `perf:analyze`, `perf:diff-profile`, `perf:bench-flame`, `perf:pgo-*` |
 | Remote host (`taskfiles/vps.yml`) | `vps:create`, `vps:sync`, `vps:run`, `vps:l5`, `vps:destroy` |
 
