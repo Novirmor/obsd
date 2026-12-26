@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Valkey with a password and TLS:** `OBSD_REDIS_PASSWORD_FILE`,
+  `OBSD_REDIS_USERNAME` and `OBSD_REDIS_TLS`, with client certificates, and
+  `valkey.existingSecret` and `valkey.tls` in the Helm chart. The split and HA
+  suites run with them.
 - **Live tail** (`/loki/api/v1/tail`) for Grafana's Live button, in standalone
   and split. `OBSD_TAIL_MAX_CONNECTIONS` limits the connections.
 - **Detected labels and fields** for Grafana's Logs Drilldown:

@@ -6,9 +6,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/redis/go-redis/v9"
-
 	"github.com/novirmor/obsd/internal/query/promql"
+	"github.com/novirmor/obsd/internal/valkey"
 )
 
 func (s *Server) flushLoop(ctx context.Context) error {
@@ -118,14 +117,18 @@ func (s *Server) enableResultsCache(ctx context.Context) error {
 	}
 	addr := os.Getenv("OBSD_REDIS_ADDR")
 	walAddr := os.Getenv("OBSD_WAL_REDIS_ADDR")
+	dial, err := valkey.FromEnv(s.log)
+	if err != nil {
+		return err
+	}
 	if addr == "" {
 		if ingestRole && walAddr != "" {
-			wc := redis.NewClient(&redis.Options{Addr: walAddr, DialTimeout: 2 * time.Second, ReadTimeout: time.Second, WriteTimeout: time.Second})
+			wc := dial.Client(walAddr)
 			return s.Store.EnableRedisWAL(ctx, wc)
 		}
 		return nil
 	}
-	c := redis.NewClient(&redis.Options{Addr: addr, DialTimeout: 2 * time.Second, ReadTimeout: time.Second, WriteTimeout: time.Second})
+	c := dial.Client(addr)
 	if err := s.Store.EnableRedisCluster(ctx, c); err != nil {
 		return err
 	}
@@ -136,7 +139,7 @@ func (s *Server) enableResultsCache(ctx context.Context) error {
 	if ingestRole {
 		wc := c
 		if walAddr != "" && walAddr != addr {
-			wc = redis.NewClient(&redis.Options{Addr: walAddr, DialTimeout: 2 * time.Second, ReadTimeout: time.Second, WriteTimeout: time.Second})
+			wc = dial.Client(walAddr)
 		}
 		if err := s.Store.EnableRedisWAL(ctx, wc); err != nil {
 			return err

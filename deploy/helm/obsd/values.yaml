@@ -38,12 +38,20 @@ postgres:
   existingSecret: ""
 
 # Valkey (Redis-compatible) host:port in split mode. Needed for more than one
-# ingester; without it queriers run no results cache. obsd connects without a
-# password or TLS, so keep it on a private network.
+# ingester; without it queriers run no results cache. Without a password and TLS,
+# keep it on a private network.
 valkey:
   address: ""
   # Separate Valkey for the shared write-ahead log. Empty: valkey.address.
   walAddress: ""
+  # Secret with the key password. Both servers use it.
+  existingSecret: ""
+  # ACL user. Empty: the default user.
+  username: ""
+  # Connect with TLS.
+  tls: false
+  # The Secret also has ca.crt, the private CA of the server's certificate.
+  privateCA: false
 
 tls:
   # Secret of type kubernetes.io/tls (tls.crt, tls.key), such as one from

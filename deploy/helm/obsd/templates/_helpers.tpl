@@ -141,6 +141,19 @@ spec:
         {{- with $v.valkey.address }}
         - {name: OBSD_REDIS_ADDR, value: {{ . | quote }}}
         {{- end }}
+        {{- if $v.valkey.existingSecret }}
+        - {name: OBSD_REDIS_PASSWORD_FILE, value: /etc/obsd/valkey/password}
+        {{- with $v.valkey.username }}
+        - {name: OBSD_REDIS_USERNAME, value: {{ . | quote }}}
+        {{- end }}
+        {{- end }}
+        {{- if $v.valkey.tls }}
+        - {name: OBSD_REDIS_TLS, value: "on"}
+        {{- if $v.valkey.privateCA }}
+        {{- $_ := required "valkey.privateCA needs valkey.existingSecret with the key ca.crt" $v.valkey.existingSecret }}
+        - {name: OBSD_REDIS_TLS_CA_FILE, value: /etc/obsd/valkey/ca.crt}
+        {{- end }}
+        {{- end }}
         {{- end }}
         {{- if $v.tls.existingSecret }}
         - {name: OBSD_TLS_CERT_FILE, value: /etc/obsd/tls/tls.crt}
@@ -198,6 +211,9 @@ spec:
         {{- if $v.tokens.existingSecret }}
         - {name: tokens, mountPath: /etc/obsd/tokens, readOnly: true}
         {{- end }}
+        {{- if and (eq $v.mode "split") $v.valkey.existingSecret }}
+        - {name: valkey, mountPath: /etc/obsd/valkey, readOnly: true}
+        {{- end }}
         {{- with $v.extraVolumeMounts }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -217,6 +233,10 @@ spec:
     {{- if $v.tokens.existingSecret }}
     - name: tokens
       secret: {secretName: {{ $v.tokens.existingSecret }}, defaultMode: 0440}
+    {{- end }}
+    {{- if and (eq $v.mode "split") $v.valkey.existingSecret }}
+    - name: valkey
+      secret: {secretName: {{ $v.valkey.existingSecret }}, defaultMode: 0440}
     {{- end }}
     {{- with $v.extraVolumes }}
     {{- toYaml . | nindent 4 }}
