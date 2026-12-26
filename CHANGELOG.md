@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-26
+
+Alerts that survive a restart, live logs in Grafana, and protection against a
+full disk. The lake schema, the WAL format and the configuration keys do not
+change, so 0.4.1 and 0.5.0 can replace each other.
+
+**Check before you update:** obsd now refuses writes while less than 5 % of a
+data volume (at most 1 GiB) is free. `OBSD_DISK_MIN_FREE_BYTES` changes the
+limit, and `0` turns it off.
+
 ### Added
 - **A full disk no longer stops obsd:** below `OBSD_DISK_MIN_FREE_BYTES` (5 % of
   the volume, at most 1 GiB) writes get 503 with `Retry-After`, while queries,
