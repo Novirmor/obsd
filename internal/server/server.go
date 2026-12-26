@@ -270,6 +270,7 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	backlog, backlogMax := s.Store.Backlog()
 	p.gauge("obsd_hot_backlog_bytes", "Estimated bytes of rotated hot generations waiting for a lake commit.", backlog)
 	p.gauge("obsd_hot_backlog_max_bytes", "Backlog past which writes are refused (0: no limit).", backlogMax)
+	s.diskMetrics(&p)
 	p.gauge("obsd_hot_buffer_failed", "1 when a hot buffer stopped accepting writes until restart.", boolGauge(s.Store.Failed() != nil))
 	wr := s.Store.WALReplay()
 	p.labelled("obsd_wal_replayed_rows_total", "Rows recovered from the WAL at startup.", "counter", "signal", column(wr, 0))

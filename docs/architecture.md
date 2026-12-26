@@ -286,6 +286,10 @@ stress setting, not a recommendation.
   `Retry-After`. A flush whose commit outcome is unknown is resolved by its
   commit token before anything is committed again, so a retry never
   duplicates rows.
+- **When a disk is almost full** (`OBSD_DISK_MIN_FREE_BYTES`), writes get 503
+  with `Retry-After` while there is still room to flush what was accepted.
+  Queries, flushes and retention go on, merging of files waits, and writes come
+  back once space is free.
 - **A failed hot buffer** (an appender or WAL error) refuses writes until
   restart. `/-/healthy` and `/ready` then return 503, so a liveness probe
   restarts the process and WAL replay recovers the acknowledged writes.

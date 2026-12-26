@@ -79,7 +79,7 @@ func writePeerIngestError(w http.ResponseWriter, err error) {
 	case errors.Is(err, ingest.ErrLimited):
 		code = http.StatusTooManyRequests
 		w.Header().Set("Retry-After", "1")
-	case errors.Is(err, store.ErrBacklog):
+	case errors.Is(err, store.ErrBacklog), errors.Is(err, store.ErrDiskLow):
 		w.Header().Set("Retry-After", ingest.BacklogRetryAfter)
 	}
 	http.Error(w, err.Error(), code)

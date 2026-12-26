@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- **A full disk no longer stops obsd:** below `OBSD_DISK_MIN_FREE_BYTES` (5 % of
+  the volume, at most 1 GiB) writes get 503 with `Retry-After`, while queries,
+  flushes and retention go on. Writes come back by themselves. New metrics:
+  `obsd_disk_free_bytes`, `obsd_disk_size_bytes`, `obsd_disk_min_free_bytes` and
+  `obsd_disk_low`.
 - **Valkey with a password and TLS:** `OBSD_REDIS_PASSWORD_FILE`,
   `OBSD_REDIS_USERNAME` and `OBSD_REDIS_TLS`, with client certificates, and
   `valkey.existingSecret` and `valkey.tls` in the Helm chart. The split and HA

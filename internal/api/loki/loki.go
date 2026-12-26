@@ -127,7 +127,7 @@ func (a *API) push(w http.ResponseWriter, r *http.Request) {
 			case errors.Is(err, ingest.ErrLimited):
 				code = http.StatusTooManyRequests
 				w.Header().Set("Retry-After", "1")
-			case errors.Is(err, store.ErrBacklog):
+			case errors.Is(err, store.ErrBacklog), errors.Is(err, store.ErrDiskLow):
 				w.Header().Set("Retry-After", ingest.BacklogRetryAfter)
 			case errors.Is(err, ingest.ErrPeerUncertain):
 				w.Header().Set("Retry-After", "1")

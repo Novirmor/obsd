@@ -62,6 +62,9 @@ func (s *Store) Append(signal string, b *Batch) error {
 	if s.backlogMax > 0 && s.backlog.Load() >= s.backlogMax {
 		return ErrBacklog
 	}
+	if s.disk.low.Load() {
+		return ErrDiskLow
+	}
 	sb := s.signals[signal]
 	if sb == nil || (len(b.Samples) > 0 && signal != SignalMetrics) {
 		return fmt.Errorf("invalid signal for batch: %q", signal)
